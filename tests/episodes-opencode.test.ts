@@ -26,7 +26,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
-import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 
 // ── Schema helpers ─────────────────────────────────────────────────────────────
 
@@ -792,5 +792,48 @@ describe("EpisodeReader — poison pills (ARC-07)", () => {
 		const episodes = reader.getNewEpisodes([broken, healthy], new Map());
 		expect(episodes.map((ep) => ep.sessionId)).toEqual([healthy]);
 		expect(takeSkipCount("opencode")).toBeGreaterThan(0);
+	});
+});
+
+describe("OpenCodeEpisodeReader — directory exclusion", () => {
+	/** A top-level session in `directory`, with four messages from `baseTime`. */
+	function seedSessionIn(directory: string, baseTime: number): string {
+		seedProject(openCodeDb);
+		const id = uid("session");
+		openCodeDb.run(
+			"INSERT INTO session (id, title, directory, time_created, project_id, parent_id) VALUES (?, ?, ?, ?, ?, ?)",
+			[id, "Chat", directory, baseTime, "proj-1", null],
+		);
+		seedMinMessages(openCodeDb, id, baseTime);
+		return id;
+	}
+
+	it("skips sessions in an excluded directory, for candidates and episodes", () => {
+		const privateId = seedSessionIn("/home/u/private", 1_000_000);
+		const workId = seedSessionIn("/home/u/work", 2_000_000);
+		const reader = new OpenCodeEpisodeReader(
+			dbPath,
+			directoryExclusion(["/home/u/private"]),
+		);
+
+		expect(reader.getCandidateSessions(0).map((c) => c.id)).toEqual([workId]);
+		expect(reader.getNewEpisodes([privateId], new Map())).toEqual([]);
+		reader.close();
+	});
+
+	it("applies the batch limit after excluding, so excluded sessions cannot leave a batch short", () => {
+		seedSessionIn("/home/u/private", 1_000_000);
+		seedSessionIn("/home/u/private", 1_100_000);
+		const workId = seedSessionIn("/home/u/work", 2_000_000);
+		const reader = new OpenCodeEpisodeReader(
+			dbPath,
+			directoryExclusion(["/home/u/private"]),
+		);
+
+		// The two excluded sessions are older, so a SQL LIMIT would have picked them first.
+		expect(reader.getCandidateSessions(0, 1).map((c) => c.id)).toEqual([
+			workId,
+		]);
+		reader.close();
 	});
 });

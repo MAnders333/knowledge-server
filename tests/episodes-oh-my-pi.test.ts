@@ -28,7 +28,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
-import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 
 const CWD = "/Users/test/project";
 const SESSION_ID = "01a0e75b-1962-7000-b289-432b0cefbdbe";
@@ -493,5 +493,37 @@ describe("OhMyPiEpisodeReader — injected context is never re-captured", () => 
 		} finally {
 			reader.close();
 		}
+	});
+});
+
+describe("OhMyPiEpisodeReader — directory exclusion", () => {
+	it("skips an oh-my-pi session whose cwd is excluded", () => {
+		const sessionsDir = join(root, "agent", "sessions");
+		ompWrite(sessionsDir, `${SESSION_ID}.jsonl`, [
+			ompHeader(SESSION_ID, T0),
+			...ompTurns(0, 4, T0),
+		]);
+		const excluded = new OhMyPiEpisodeReader(
+			[sessionsDir],
+			directoryExclusion([CWD]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		excluded.close();
+	});
+
+	it("keeps an oh-my-pi session outside the excluded directory", () => {
+		const sessionsDir = join(root, "agent", "sessions");
+		ompWrite(sessionsDir, `${SESSION_ID}.jsonl`, [
+			ompHeader(SESSION_ID, T0),
+			...ompTurns(0, 4, T0),
+		]);
+		const kept = new OhMyPiEpisodeReader(
+			[sessionsDir],
+			directoryExclusion(["/Users/test/elsewhere"]),
+		);
+
+		expect(kept.getCandidateSessions(0)).toHaveLength(1);
+		kept.close();
 	});
 });
