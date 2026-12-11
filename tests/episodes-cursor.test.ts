@@ -20,7 +20,7 @@
  *   - resolveCursorDbPath() — env var branch
  */
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +33,7 @@ import {
 } from "../src/daemon/readers/cursor";
 import { takeSkipCount } from "../src/daemon/readers/shared";
 import { directoryExclusion, noExclusion } from "../src/excluded-directories";
+import { logger } from "../src/logger";
 import type { ProcessedRange } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -1564,6 +1565,42 @@ describe("CursorEpisodeReader — directory exclusion", () => {
 			]);
 			reader.close();
 		} finally {
+			cleanup();
+		}
+	});
+});
+
+describe("CursorEpisodeReader — chats without a resolvable directory", () => {
+	it("logs their count once per run, when the reader closes", () => {
+		const db = createDb();
+		insertFormatA(db, COMPOSER_A, {
+			turns: [
+				{ type: 1, bubbleId: "b1", text: "hello" },
+				{ type: 2, bubbleId: "b2", text: "hi" },
+				{ type: 1, bubbleId: "b3", text: "thanks" },
+				{ type: 2, bubbleId: "b4", text: "welcome" },
+			],
+		});
+		const { path, cleanup } = dbToFile(db);
+		const logged: string[] = [];
+		const spy = spyOn(logger, "log").mockImplementation(
+			(...args: unknown[]) => {
+				logged.push(args.map((a) => String(a)).join(" "));
+			},
+		);
+		try {
+			const reader = new CursorEpisodeReader(path, noExclusion);
+			expect(reader.getCandidateSessions(0)).toHaveLength(1);
+			reader.close();
+			reader.close();
+
+			const lines = logged.filter((line) =>
+				line.includes("no resolvable directory"),
+			);
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain("1 Cursor session(s)");
+		} finally {
+			spy.mockRestore();
 			cleanup();
 		}
 	});

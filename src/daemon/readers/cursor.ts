@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
 import type { DirectoryExclusion } from "../../excluded-directories.js";
+import { logger } from "../../logger.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -178,6 +179,8 @@ export class CursorEpisodeReader implements IEpisodeReader {
 
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
+	/** Chats seen this run with no resolvable directory: counted, never named in the log. */
+	private readonly unresolvedSessions = new Set<string>();
 
 	constructor(dbPath: string, isExcluded: DirectoryExclusion) {
 		this.dbPath = dbPath;
@@ -245,6 +248,12 @@ export class CursorEpisodeReader implements IEpisodeReader {
 	}
 
 	close(): void {
+		if (this.unresolvedSessions.size > 0) {
+			logger.log(
+				`[daemon/cursor] ${this.unresolvedSessions.size} Cursor session(s) had no resolvable directory this run; they were read with no directory.`,
+			);
+			this.unresolvedSessions.clear();
+		}
 		if (this._db) {
 			try {
 				this._db.close();
@@ -402,6 +411,7 @@ export class CursorEpisodeReader implements IEpisodeReader {
 		) {
 			return null;
 		}
+		if (!directory) this.unresolvedSessions.add(sessionId);
 		const projectName = directory ? basename(directory) : "";
 
 		return {
