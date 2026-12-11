@@ -465,8 +465,18 @@ export class CodexEpisodeReader implements IEpisodeReader {
 			}
 		}
 
-		// Excluded sessions stop here, before any message is extracted.
-		if (cwd && this.isExcluded(cwd)) return null;
+		// Excluded sessions stop here, before any message is extracted. A session that ran in
+		// an excluded directory at any point is excluded whole, as the Claude Code reader does:
+		// the session_meta cwd and every turn_context cwd are checked.
+		const cwds = new Set<string>(cwd ? [cwd] : []);
+		for (const record of records) {
+			if (record?.type !== "turn_context" || !isJsonObject(record.payload)) {
+				continue;
+			}
+			const turnCwd = "cwd" in record.payload ? record.payload.cwd : undefined;
+			if (typeof turnCwd === "string" && turnCwd) cwds.add(turnCwd);
+		}
+		if ([...cwds].some((dir) => this.isExcluded(dir))) return null;
 
 		// ── Pass 2: extract messages with the final sessionId ──────────────────
 		const messages: EpisodeMessage[] = [];
