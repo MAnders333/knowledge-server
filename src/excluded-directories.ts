@@ -58,8 +58,12 @@ export function directoryExclusion(
 	if (prefixes.length === 0) return noExclusion;
 	const caseInsensitive =
 		options.caseInsensitive ?? process.platform === "darwin";
-	const key = (path: string): string =>
-		caseInsensitive ? path.toLowerCase() : path;
+	// The same name can be stored as NFC or NFD (macOS file names are often NFD), so both
+	// sides are normalised before comparing. Letter case is folded only where it is ignored.
+	const key = (path: string): string => {
+		const nfc = path.normalize("NFC");
+		return caseInsensitive ? nfc.toLowerCase() : nfc;
+	};
 
 	// Entries resolve once, here: they are fixed for the life of the matcher.
 	const roots = new Set<string>();

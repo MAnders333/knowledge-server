@@ -115,3 +115,31 @@ describe("directoryExclusion — spellings of the same directory", () => {
 		expect(excluded).toBe(process.platform === "darwin");
 	});
 });
+
+describe("directoryExclusion — Unicode normalisation", () => {
+	const NFC_CAFE = "/Users/x/Caf\u00e9/private"; // é as one code point
+	const NFD_CAFE = "/Users/x/Cafe\u0301/private/1on1"; // e plus combining acute
+
+	it("matches an NFC entry against an NFD session directory", () => {
+		expect(
+			directoryExclusion([NFC_CAFE], { caseInsensitive: false })(NFD_CAFE),
+		).toBe(true);
+	});
+
+	it("matches an NFD entry against an NFC session directory", () => {
+		const nfdEntry = "/Users/x/Cafe\u0301/private";
+		expect(
+			directoryExclusion([nfdEntry], { caseInsensitive: false })(
+				"/Users/x/Caf\u00e9/private/1on1",
+			),
+		).toBe(true);
+	});
+
+	it("normalises before folding case", () => {
+		expect(
+			directoryExclusion(["/Users/x/CAF\u00c9/private"], {
+				caseInsensitive: true,
+			})("/users/x/cafe\u0301/private/1on1"),
+		).toBe(true);
+	});
+});
