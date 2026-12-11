@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { parseFlag } from "./env-flag.js";
 import { defaultDataDir, homeDir } from "./home.js";
 
@@ -96,6 +96,13 @@ export interface KnowledgeServerConfig {
 	stores: StoreConfig[];
 	domains: DomainConfig[];
 	projects: ProjectConfig[];
+	/**
+	 * Absolute directory prefixes (~ is expanded) whose sessions are never read,
+	 * uploaded or consolidated. A session is excluded when its working directory
+	 * equals a prefix or lies below it. Exclusion is not routing: it is checked
+	 * before projects are consulted, so a project entry cannot bring a session back.
+	 */
+	exclude: string[];
 	/**
 	 * State database configuration (pending_episodes, consolidated_episode, etc.).
 	 * Defaults to local SQLite when not set.
@@ -387,6 +394,17 @@ function validateConfigFile(
 		}
 	}
 
+	// exclude — optional, defaults to none
+	const exclude: string[] = [];
+	if ("exclude" in obj) {
+		if (!Array.isArray(obj.exclude)) {
+			throw new Error(`config.jsonc "exclude" must be an array`);
+		}
+		for (let i = 0; i < obj.exclude.length; i++) {
+			exclude.push(validateExclude(obj.exclude[i], i));
+		}
+	}
+
 	// userId — optional, resolved via resolveUserId() for full priority chain
 	const configUserId =
 		"userId" in obj && typeof obj.userId === "string" ? obj.userId : undefined;
@@ -479,6 +497,7 @@ function validateConfigFile(
 		stores,
 		domains,
 		projects,
+		exclude,
 		stateDb,
 		userId,
 		port,
@@ -570,6 +589,23 @@ function validateProject(
 		path: expandedPath,
 		default_domain: p.default_domain as string,
 	};
+}
+
+function validateExclude(raw: unknown, index: number): string {
+	const loc = `config.jsonc exclude[${index}]`;
+	if (typeof raw !== "string") {
+		throw new Error(`${loc} must be a string (got ${JSON.stringify(raw)})`);
+	}
+	if (!raw.trim()) {
+		throw new Error(`${loc} must be a non-empty path`);
+	}
+	const expanded = expandHome(raw);
+	if (!isAbsolute(expanded)) {
+		throw new Error(
+			`${loc} must be an absolute path or start with ~ (got "${raw}")`,
+		);
+	}
+	return expanded;
 }
 
 function validateStore(raw: unknown, index: number): StoreConfig {
@@ -717,6 +753,7 @@ export const DEFAULT_CONFIG: KnowledgeServerConfig = {
 	],
 	domains: [],
 	projects: [],
+	exclude: [],
 	stateDb: process.env.STATE_DB_URI
 		? { kind: "postgres", uri: process.env.STATE_DB_URI }
 		: { kind: "sqlite" },

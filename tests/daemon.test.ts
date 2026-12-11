@@ -16,6 +16,7 @@ import { EpisodeUploader } from "../src/daemon/uploader";
 import { DaemonDB } from "../src/db/daemon/index";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { directoryExclusion } from "../src/excluded-directories";
 import type { IEpisodeReader, PendingEpisode } from "../src/types";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -667,5 +668,61 @@ describe("PendingEpisodesReader", () => {
 		expect(reader.countNewSessions(0)).toBe(2);
 		// Filtered by cursor
 		expect(reader.countNewSessions(now)).toBe(1);
+	});
+});
+
+describe("PendingEpisodesReader — directory exclusion", () => {
+	it("deletes staged rows from an excluded directory and never consolidates them", async () => {
+		const now = Date.now();
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-private",
+				sessionId: "s-private",
+				directory: "/home/alice/private/1on1",
+				maxMessageTime: now,
+			}),
+		);
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-work",
+				sessionId: "s-work",
+				directory: "/home/alice/work/project",
+				maxMessageTime: now + 1,
+			}),
+		);
+
+		const reader = new PendingEpisodesReader(
+			db,
+			directoryExclusion(["/home/alice/private"]),
+		);
+		await reader.prepare(0);
+
+		expect(reader.getCandidateSessions(0).map((s) => s.id)).toEqual(["s-work"]);
+		const episodes = reader.getNewEpisodes(["s-private", "s-work"], new Map());
+		expect(episodes.map((e) => e.sessionId)).toEqual(["s-work"]);
+		// The excluded row is gone from the staging table, not merely skipped.
+		expect((await db.getPendingEpisodes(0)).map((r) => r.id)).toEqual([
+			"ep-work",
+		]);
+	});
+
+	it("keeps a row whose directory only shares a name prefix with an excluded one", async () => {
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-notes",
+				sessionId: "s-notes",
+				directory: "/home/alice/private-notes",
+			}),
+		);
+
+		const reader = new PendingEpisodesReader(
+			db,
+			directoryExclusion(["/home/alice/private"]),
+		);
+		await reader.prepare(0);
+
+		expect(reader.getCandidateSessions(0).map((s) => s.id)).toEqual([
+			"s-notes",
+		]);
 	});
 });

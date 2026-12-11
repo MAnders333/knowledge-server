@@ -33,6 +33,15 @@
 				"$ref": "#/definitions/ProjectConfig"
 			}
 		},
+		"exclude": {
+			"type": "array",
+			"description": "Absolute directory prefixes whose AI-tool sessions are never read, uploaded or consolidated. ~ is expanded to the home directory. A session is excluded when its working directory equals a prefix or lies below it on a path boundary. Exclusion applies before domain routing, so a projects entry cannot bring an excluded session back. Sessions with no known working directory are not excluded. Routing a directory to a domain via projects is not exclusion. Already-consolidated knowledge is not removed.",
+			"items": {
+				"type": "string",
+				"minLength": 1,
+				"pattern": "^(~|~/|/)"
+			}
+		},
 		"userId": {
 			"type": "string",
 			"description": "Stable identifier for this user/machine in a shared DB setup. Defaults to the OS hostname."

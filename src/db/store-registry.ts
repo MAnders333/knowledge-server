@@ -9,6 +9,10 @@ import {
 import type { KnowledgeServerConfig, StoreConfig } from "../config-file.js";
 import { config as appConfig } from "../config.js";
 import { DomainRouter } from "../domain/domain-router.js";
+import {
+	type DirectoryExclusion,
+	directoryExclusion,
+} from "../excluded-directories.js";
 import { logger } from "../logger.js";
 import { redactUriCredentials } from "../redact-uri.js";
 import type { IKnowledgeStore, IServerStateDB } from "./interface.js";
@@ -61,6 +65,8 @@ export class StoreRegistry {
 	readonly host: string;
 	/** Resolved from DAEMON_AUTO_SPAWN env → config.jsonc daemonAutoSpawn → true. */
 	readonly daemonAutoSpawn: boolean;
+	/** Directories whose sessions are never consolidated: config.jsonc `exclude`. */
+	readonly isExcludedDirectory: DirectoryExclusion;
 
 	private constructor(
 		stores: Map<string, IKnowledgeStore>,
@@ -91,6 +97,7 @@ export class StoreRegistry {
 		this.port = config.port;
 		this.host = config.host;
 		this.daemonAutoSpawn = config.daemonAutoSpawn;
+		this.isExcludedDirectory = directoryExclusion(config.exclude);
 	}
 
 	/** The primary store that receives consolidation writes. */

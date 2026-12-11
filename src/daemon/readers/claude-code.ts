@@ -2,6 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -126,6 +130,7 @@ export class ClaudeCodeEpisodeReader implements IEpisodeReader {
 	readonly source = "claude-code";
 
 	private readonly claudeDir: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	/**
 	 * Cache of the last `loadModifiedSessions` result, keyed by session UUID.
@@ -142,8 +147,12 @@ export class ClaudeCodeEpisodeReader implements IEpisodeReader {
 	 */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(claudeDir?: string) {
+	constructor(
+		claudeDir?: string,
+		isExcluded: DirectoryExclusion = noExclusion,
+	) {
 		this.claudeDir = claudeDir ?? config.claudeDbPath;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -374,7 +383,12 @@ export class ClaudeCodeEpisodeReader implements IEpisodeReader {
 
 			// Extract slug and cwd from any record that has them
 			if (typeof record.slug === "string" && record.slug) slug = record.slug;
-			if (typeof record.cwd === "string" && record.cwd) cwd = record.cwd;
+			if (typeof record.cwd === "string" && record.cwd) {
+				// A session that ran in an excluded directory at any point is excluded whole,
+				// even when it has since moved to a directory that is not excluded.
+				if (record.cwd !== cwd && this.isExcluded(record.cwd)) return null;
+				cwd = record.cwd;
+			}
 
 			// Track timestamp range (only message records have timestamps)
 			if (

@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalFilesEpisodeReader } from "../src/daemon/readers/local-files";
 import { MAX_TOKENS_PER_EPISODE } from "../src/daemon/readers/shared";
+import { directoryExclusion } from "../src/excluded-directories";
 import * as loggerModule from "../src/logger";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -438,5 +439,36 @@ describe("LocalFilesEpisodeReader — large file warning", () => {
 describe("LocalFilesEpisodeReader.close", () => {
 	it("does not throw", () => {
 		expect(() => reader.close()).not.toThrow();
+	});
+});
+
+describe("LocalFilesEpisodeReader — directory exclusion", () => {
+	it("yields no candidates, counts or episodes when its directory is excluded", () => {
+		const filePath = writeFile(
+			"1on1.md",
+			"# 1:1 with a colleague\nNotes.",
+			BASE,
+		);
+		const excluded = new LocalFilesEpisodeReader(
+			knowledgeDir,
+			directoryExclusion([knowledgeDir]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		expect(excluded.countNewSessions(0)).toBe(0);
+		// Files requested by path are not read either.
+		expect(excluded.getNewEpisodes([filePath], new Map())).toEqual([]);
+		excluded.close();
+	});
+
+	it("reads files normally when only a sibling directory is excluded", () => {
+		writeFile("note.md", "# Note\nBody.", BASE);
+		const sibling = new LocalFilesEpisodeReader(
+			knowledgeDir,
+			directoryExclusion([`${knowledgeDir}-private`]),
+		);
+
+		expect(sibling.getCandidateSessions(0)).toHaveLength(1);
+		sibling.close();
 	});
 });

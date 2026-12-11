@@ -3,6 +3,10 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -155,6 +159,7 @@ export class CodexEpisodeReader implements IEpisodeReader {
 	readonly source = "codex";
 
 	private readonly sessionsDir: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	/**
 	 * Cache of parsed sessions from the last getCandidateSessions call.
@@ -162,8 +167,12 @@ export class CodexEpisodeReader implements IEpisodeReader {
 	 */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(sessionsDir?: string) {
+	constructor(
+		sessionsDir?: string,
+		isExcluded: DirectoryExclusion = noExclusion,
+	) {
 		this.sessionsDir = sessionsDir ?? resolveCodexSessionsDir();
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader ──────────────────────────────────────────────────────────
@@ -461,6 +470,9 @@ export class CodexEpisodeReader implements IEpisodeReader {
 				if (!Number.isNaN(t)) sessionStartMs = t;
 			}
 		}
+
+		// Excluded sessions stop here, before any message is extracted.
+		if (cwd && this.isExcluded(cwd)) return null;
 
 		// ── Pass 2: extract messages with the final sessionId ──────────────────
 		const messages: EpisodeMessage[] = [];

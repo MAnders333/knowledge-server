@@ -2,6 +2,10 @@ import {
 	type IServerStateDB,
 	PENDING_EPISODE_MAX_ATTEMPTS,
 } from "../../db/interface.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type {
 	Episode,
@@ -35,9 +39,18 @@ export class PendingEpisodesReader implements IEpisodeReader {
 	readonly source = "pending";
 
 	private readonly db: IServerStateDB;
+	private readonly isExcluded: DirectoryExclusion;
 
-	constructor(db: IServerStateDB) {
+	/**
+	 * @param isExcluded Directories excluded since their episodes were staged. Their
+	 *   staged rows are deleted by prepare() and never reach consolidation.
+	 */
+	constructor(
+		db: IServerStateDB,
+		isExcluded: DirectoryExclusion = noExclusion,
+	) {
 		this.db = db;
+		this.isExcluded = isExcluded;
 	}
 
 	getCandidateSessions(
@@ -76,6 +89,7 @@ export class PendingEpisodesReader implements IEpisodeReader {
 		// of the queue. Page past them until a healthy row is found, bounded, so a long
 		// outage of one store cannot hide every other store's episodes.
 		const rows: PendingEpisode[] = [];
+		const excludedIds: string[] = [];
 		const seen = new Set<string>();
 		let after = afterMessageTimeCreated;
 		for (let page = 0; page < PREPARE_MAX_PAGES; page++) {
@@ -85,6 +99,10 @@ export class PendingEpisodesReader implements IEpisodeReader {
 				if (seen.has(row.id)) continue;
 				seen.add(row.id);
 				fresh++;
+				if (this.isExcluded(row.directory)) {
+					excludedIds.push(row.id);
+					continue;
+				}
 				if (!isBlocked?.(row)) rows.push(row);
 			}
 			// A short page is the end of the queue. A page with no new rows cannot advance.
@@ -93,6 +111,15 @@ export class PendingEpisodesReader implements IEpisodeReader {
 			// Every row before the page's last one is already seen, so resuming at the
 			// last timestamp (inclusive, de-duplicated by id) skips nothing.
 			after = batch[batch.length - 1].maxMessageTime - 1;
+		}
+
+		// Excluded rows are deleted rather than skipped, so they are never read again
+		// and no longer count as pending.
+		if (excludedIds.length > 0) {
+			await this.db.deletePendingEpisodes(excludedIds);
+			logger.log(
+				`[consolidation/pending] Dropped ${excludedIds.length} staged episode(s) from excluded directories.`,
+			);
 		}
 
 		// Group by session_id, track max_message_time per session.

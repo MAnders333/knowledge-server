@@ -34,10 +34,15 @@
 // Load .env from default config location for binary installs — must be first.
 import "../env.js";
 import pkg from "../../package.json" with { type: "json" };
-import { resolveDataDir } from "../config-file.js";
+import {
+	DEFAULT_CONFIG,
+	loadConfigFile,
+	resolveDataDir,
+} from "../config-file.js";
 import { config, configEnvIssues } from "../config.js";
 import { DaemonDB } from "../db/daemon/index.js";
 import { createServerStateDB } from "../db/state/factory.js";
+import { directoryExclusion } from "../excluded-directories.js";
 import { logger, parseLogLevel } from "../logger.js";
 import { tightenOwnedPrivatePaths } from "../private-files.js";
 import {
@@ -178,8 +183,12 @@ const daemonDb = new DaemonDB();
 
 const userId = currentUserId();
 
-// Episode readers — file parsers for local AI tool session files.
-const readers = createEpisodeReaders();
+// Episode readers — file parsers for local AI tool session files. Sessions in
+// directories listed in config.jsonc `exclude` are never read. The daemon reads
+// config.jsonc itself (as the state DB factory does), not through the env-based config.
+const readers = createEpisodeReaders(
+	directoryExclusion((loadConfigFile() ?? DEFAULT_CONFIG).exclude),
+);
 
 if (readers.length === 0) {
 	logger.warn(

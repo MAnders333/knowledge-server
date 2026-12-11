@@ -383,6 +383,26 @@ The `description` is injected into the LLM extraction prompt. Write it as a brie
 
 Activation reads fan out across **all** configured stores regardless of domain, so a query always searches the full knowledge base.
 
+### Excluded directories (never collected)
+
+Some directories must never leave the machine, such as a folder of 1:1 notes about colleagues. List them under `exclude` in `config.jsonc`:
+
+```jsonc
+"exclude": [
+  "~/Documents/1on1",
+  "/srv/hr-private"
+]
+```
+
+- **Prefixes.** Each entry is an absolute path; `~` is expanded to the home directory. A relative path is a configuration error.
+- **Path boundaries.** A session is excluded when its working directory equals an entry or lies below it. `~/Documents/1on1` excludes `~/Documents/1on1/2026/notes`, but not `~/Documents/1on1-archive`.
+- **Nothing is read, sent or stored.** The daemon skips an excluded session before it reads the session's messages, so it is never uploaded. The server also deletes any episodes from those directories that were staged before the entry was added, before they reach the LLM.
+- **Exclusion is not routing.** `projects` only chooses a domain. A session routed to a domain is still read and consolidated, and an excluded session is never routed, even when a `projects` entry matches it.
+- **Unknown directories are not excluded.** A session without a known working directory is read as usual. A Claude Code session is excluded when any directory it ran in is listed.
+- **Existing knowledge stays.** Adding an entry does not remove knowledge already consolidated from that directory.
+- **Paths are compared as written.** Symlinks and letter case are not resolved, so list the path spelling your tools record.
+- **Restart after editing.** The server and the daemon read `config.jsonc` at start-up.
+
 ### LLM credentials (`.env`)
 
 **Option A — Direct API key (most common):**

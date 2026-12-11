@@ -3,6 +3,10 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -185,12 +189,14 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 	readonly source = "vscode";
 
 	private readonly dataDir: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(dataDir: string) {
+	constructor(dataDir: string, isExcluded: DirectoryExclusion = noExclusion) {
 		this.dataDir = dataDir;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -309,6 +315,8 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 				}
 			}
 
+			// An excluded workspace is skipped before any of its chat files are read.
+			if (this.isExcluded(workspaceDir)) continue;
 			// Read all session JSON files in this workspace
 			let sessionFiles: string[];
 			try {

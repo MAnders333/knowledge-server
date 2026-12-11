@@ -37,7 +37,7 @@ export async function runConsolidate(
 		db,
 		serverStateDb,
 		activation,
-		[new PendingEpisodesReader(serverStateDb)],
+		[new PendingEpisodesReader(serverStateDb, registry.isExcludedDirectory)],
 		registry.domainRouter,
 		{
 			lockPath: consolidationLockPath(resolveDataDir()),

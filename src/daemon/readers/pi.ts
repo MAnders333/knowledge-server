@@ -2,6 +2,10 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -154,6 +158,7 @@ export class PiEpisodeReader implements IEpisodeReader {
 	readonly source: string;
 
 	private readonly sessionsDirs: string[];
+	private readonly isExcluded: DirectoryExclusion;
 
 	/**
 	 * Cache of the last `loadModifiedSessions` result, keyed by session UUID.
@@ -161,6 +166,7 @@ export class PiEpisodeReader implements IEpisodeReader {
 	 * it so the immediately-following getNewEpisodes call reuses parsed data
 	 * without a filesystem rescan.
 	 */
+
 	private _sessionCache = new Map<string, ParsedSession>();
 
 	/**
@@ -169,10 +175,16 @@ export class PiEpisodeReader implements IEpisodeReader {
 	 *   Defaults to resolvePiSessionsDirs(config.piSessionsRoot).
 	 * @param source Source id stamped on produced episodes (idempotency keys).
 	 *   Overridden by the oh-my-pi reader, which shares this parser.
+	 * @param isExcluded Sessions whose header cwd is excluded are never parsed further.
 	 */
-	constructor(sessionsDirs?: string[], source = "pi") {
+	constructor(
+		sessionsDirs?: string[],
+		source = "pi",
+		isExcluded: DirectoryExclusion = noExclusion,
+	) {
 		this.sessionsDirs = sessionsDirs ?? resolvePiSessionsDirs();
 		this.source = source;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -413,6 +425,7 @@ export class PiEpisodeReader implements IEpisodeReader {
 		}
 
 		if (records.length === 0 || !sessionId || maxTimestampMs === 0) return null;
+		if (this.isExcluded(cwd)) return null;
 
 		// Title fallback chain: /name → first user message preview → sessionId.
 		let firstUserText = "";

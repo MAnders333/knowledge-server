@@ -4,6 +4,10 @@ import { homedir, platform } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import {
+	type DirectoryExclusion,
+	noExclusion,
+} from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -172,13 +176,15 @@ export class CursorEpisodeReader implements IEpisodeReader {
 	readonly source = "cursor";
 
 	private readonly dbPath: string;
+	private readonly isExcluded: DirectoryExclusion;
 	private _db: Database | null = null;
 
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(dbPath: string) {
+	constructor(dbPath: string, isExcluded: DirectoryExclusion = noExclusion) {
 		this.dbPath = dbPath;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -391,6 +397,7 @@ export class CursorEpisodeReader implements IEpisodeReader {
 		// Resolve workspace root from file:// URIs scattered across DB entries
 		const directory = this.resolveWorkspaceRoot(sessionId, raw);
 		const projectName = directory ? basename(directory) : "";
+		if (this.isExcluded(directory)) return null;
 
 		return {
 			sessionId,
