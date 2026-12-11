@@ -71,7 +71,7 @@ Releases published before plugin and command files were checksummed (their `SHA2
 
 ### From source
 
-**Prerequisites:** [Bun](https://bun.sh) 1.4.4, the version in `.bun-version` that the release binaries are built with. Other Bun versions are not tested.
+**Prerequisites:** [Bun](https://bun.sh) 1.4.5, the version in `.bun-version` that the release binaries are built with. Other Bun versions are not tested.
 
 ```bash
 git clone https://github.com/MAnders333/knowledge-server
