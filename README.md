@@ -395,13 +395,19 @@ Some directories must never leave the machine, such as a folder of 1:1 notes abo
 ```
 
 - **Prefixes.** Each entry is an absolute path; `~` is expanded to the home directory. A relative path is a configuration error.
-- **Path boundaries.** A session is excluded when its working directory equals an entry or lies below it. `~/Documents/1on1` excludes `~/Documents/1on1/2026/notes`, but not `~/Documents/1on1-archive`.
-- **Nothing is read, sent or stored.** The daemon skips an excluded session before it reads the session's messages, so it is never uploaded. The server also deletes any episodes from those directories that were staged before the entry was added, before they reach the LLM.
+- **Path boundaries.** A session is excluded when its working directory equals an entry or lies below it. `~/Documents/1on1` excludes `~/Documents/1on1/2026/notes`, but not `~/Documents/1on1-archive`. A symlinked spelling of an entry or of a session directory is matched too, and on macOS so is a different letter case.
+- **Messages from an excluded session are not uploaded, sent to the LLM or stored.** The daemon builds no episode from an excluded session. Some tools keep the directory inside the session file (Claude Code, Codex, pi, oh-my-pi), so that file is parsed to learn it, but its messages are not used. A Claude Code session is excluded when any directory it ran in is listed. A Cursor chat is excluded when any file it touched is under a listed directory, and a VS Code chat when any folder of its workspace is. The server also deletes staged episodes from excluded directories before consolidation, dead-lettered ones included.
+- **Activation from an excluded directory gets an empty result.** The Claude Code and Codex prompt hook (the `cwd` field of its body), `GET /activate` and the `/mcp` `activate` tool (the `x-knowledge-cwd` header) answer without embedding, logging or recording the query. The MCP proxy and the OpenCode and pi plugins send that header, and so does omp when its runtime provides a working directory. A request that carries no directory is not covered, and neither is a plugin or client older than this change.
 - **Exclusion is not routing.** `projects` only chooses a domain. A session routed to a domain is still read and consolidated, and an excluded session is never routed, even when a `projects` entry matches it.
-- **Unknown directories are not excluded.** A session without a known working directory is read as usual. A Claude Code session is excluded when any directory it ran in is listed.
+- **Unknown directories are not excluded.** A session without a known working directory is read as usual. A VS Code multi-root workspace whose `.code-workspace` file cannot be read is skipped, because its folders are unknown.
 - **Existing knowledge stays.** Adding an entry does not remove knowledge already consolidated from that directory.
-- **Paths are compared as written.** Symlinks and letter case are not resolved, so list the path spelling your tools record.
 - **Restart after editing.** The server and the daemon read `config.jsonc` at start-up.
+
+**Not covered:**
+
+- A git worktree of an excluded repository lives outside the prefix and is not excluded. List the worktree path too.
+- Files read from an excluded directory by a session running elsewhere are not covered, because exclusion works on the session's working directory.
+- On a shared Postgres, `~` expands on the machine that runs the server, not on the machine that wrote the session. Use absolute paths there.
 
 ### LLM credentials (`.env`)
 
