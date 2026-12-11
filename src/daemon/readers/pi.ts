@@ -2,10 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -178,11 +175,11 @@ export class PiEpisodeReader implements IEpisodeReader {
 	 * @param isExcluded Sessions whose header cwd is excluded are never parsed further.
 	 */
 	constructor(
-		sessionsDirs?: string[],
-		source = "pi",
-		isExcluded: DirectoryExclusion = noExclusion,
+		sessionsDirs: string[],
+		source: string,
+		isExcluded: DirectoryExclusion,
 	) {
-		this.sessionsDirs = sessionsDirs ?? resolvePiSessionsDirs();
+		this.sessionsDirs = sessionsDirs;
 		this.source = source;
 		this.isExcluded = isExcluded;
 	}

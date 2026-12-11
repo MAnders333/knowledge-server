@@ -4,10 +4,7 @@ import { homedir, platform } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -182,7 +179,7 @@ export class CursorEpisodeReader implements IEpisodeReader {
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(dbPath: string, isExcluded: DirectoryExclusion = noExclusion) {
+	constructor(dbPath: string, isExcluded: DirectoryExclusion) {
 		this.dbPath = dbPath;
 		this.isExcluded = isExcluded;
 	}

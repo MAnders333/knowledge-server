@@ -3,10 +3,7 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -194,7 +191,7 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(dataDir: string, isExcluded: DirectoryExclusion = noExclusion) {
+	constructor(dataDir: string, isExcluded: DirectoryExclusion) {
 		this.dataDir = dataDir;
 		this.isExcluded = isExcluded;
 	}

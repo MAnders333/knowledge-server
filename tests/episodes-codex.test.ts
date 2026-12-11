@@ -38,6 +38,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ beforeEach(() => {
 	tmpDir = mkdtempSync(join(tmpdir(), "codex-test-"));
 	sessionsDir = join(tmpDir, "sessions");
 	mkdirSync(sessionsDir, { recursive: true });
-	reader = new CodexEpisodeReader(sessionsDir);
+	reader = new CodexEpisodeReader(sessionsDir, noExclusion);
 });
 
 afterEach(() => {
@@ -852,7 +853,7 @@ describe("resolveCodexSessionsDir", () => {
 		try {
 			// The function reads config.codexSessionsDir which is already baked in at
 			// import time — test by constructing a reader with the explicit dir instead.
-			const r = new CodexEpisodeReader(fakeDir);
+			const r = new CodexEpisodeReader(fakeDir, noExclusion);
 			// @ts-ignore: access private for test
 			// eslint-disable-next-line @typescript-eslint/dot-notation
 			expect(r.sessionsDir).toBe(fakeDir);

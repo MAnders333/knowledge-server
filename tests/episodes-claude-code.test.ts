@@ -25,6 +25,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 import { directoryExclusion } from "../src/excluded-directories";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -97,7 +98,7 @@ beforeEach(() => {
 	projectPath = join(claudeDir, "projects", PROJECT_DIR);
 	mkdirSync(projectPath, { recursive: true });
 	sessionFilePath = join(projectPath, `${SESSION_UUID}.jsonl`);
-	reader = new ClaudeCodeEpisodeReader(claudeDir);
+	reader = new ClaudeCodeEpisodeReader(claudeDir, noExclusion);
 });
 
 afterEach(() => {

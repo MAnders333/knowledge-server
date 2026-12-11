@@ -2,10 +2,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -147,11 +144,8 @@ export class ClaudeCodeEpisodeReader implements IEpisodeReader {
 	 */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(
-		claudeDir?: string,
-		isExcluded: DirectoryExclusion = noExclusion,
-	) {
-		this.claudeDir = claudeDir ?? config.claudeDbPath;
+	constructor(claudeDir: string, isExcluded: DirectoryExclusion) {
+		this.claudeDir = claudeDir;
 		this.isExcluded = isExcluded;
 	}
 

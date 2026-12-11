@@ -39,6 +39,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ beforeEach(() => {
 	projectPath = join(agentSessions, PROJECT_DIR);
 	mkdirSync(projectPath, { recursive: true });
 	sessionFilePath = join(projectPath, SESSION_FILE);
-	reader = new PiEpisodeReader([agentSessions]);
+	reader = new PiEpisodeReader([agentSessions], "pi", noExclusion);
 });
 
 afterEach(() => {

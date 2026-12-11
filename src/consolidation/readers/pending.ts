@@ -2,10 +2,7 @@ import {
 	type IServerStateDB,
 	PENDING_EPISODE_MAX_ATTEMPTS,
 } from "../../db/interface.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type {
 	Episode,
@@ -45,10 +42,7 @@ export class PendingEpisodesReader implements IEpisodeReader {
 	 * @param isExcluded Directories excluded since their episodes were staged. Their
 	 *   staged rows are deleted by prepare() and never reach consolidation.
 	 */
-	constructor(
-		db: IServerStateDB,
-		isExcluded: DirectoryExclusion = noExclusion,
-	) {
+	constructor(db: IServerStateDB, isExcluded: DirectoryExclusion) {
 		this.db = db;
 		this.isExcluded = isExcluded;
 	}

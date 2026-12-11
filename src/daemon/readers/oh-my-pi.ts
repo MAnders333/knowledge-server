@@ -1,10 +1,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { config } from "../../config.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { PiEpisodeReader } from "./pi.js";
 
 /**
@@ -22,11 +19,8 @@ import { PiEpisodeReader } from "./pi.js";
  * layer under `profiles/<mode>/agent`.
  */
 export class OhMyPiEpisodeReader extends PiEpisodeReader {
-	constructor(
-		sessionsDirs?: string[],
-		isExcluded: DirectoryExclusion = noExclusion,
-	) {
-		super(sessionsDirs ?? resolveOhMyPiSessionsDirs(), "oh-my-pi", isExcluded);
+	constructor(sessionsDirs: string[], isExcluded: DirectoryExclusion) {
+		super(sessionsDirs, "oh-my-pi", isExcluded);
 	}
 }
 

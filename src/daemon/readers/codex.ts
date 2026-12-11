@@ -3,10 +3,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -167,11 +164,8 @@ export class CodexEpisodeReader implements IEpisodeReader {
 	 */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(
-		sessionsDir?: string,
-		isExcluded: DirectoryExclusion = noExclusion,
-	) {
-		this.sessionsDir = sessionsDir ?? resolveCodexSessionsDir();
+	constructor(sessionsDir: string, isExcluded: DirectoryExclusion) {
+		this.sessionsDir = sessionsDir;
 		this.isExcluded = isExcluded;
 	}
 

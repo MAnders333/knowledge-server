@@ -16,7 +16,7 @@ import { EpisodeUploader } from "../src/daemon/uploader";
 import { DaemonDB } from "../src/db/daemon/index";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
-import { directoryExclusion } from "../src/excluded-directories";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import type { IEpisodeReader, PendingEpisode } from "../src/types";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -500,7 +500,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		const candidates = reader.getCandidateSessions(0);
@@ -514,7 +514,7 @@ describe("PendingEpisodesReader", () => {
 	});
 
 	it("source name is 'pending'", () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		expect(reader.source).toBe("pending");
 	});
 
@@ -532,7 +532,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		// Mark as already processed — must include source for the match
@@ -567,7 +567,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		// Processed range is for a different source — should not suppress opencode episode
@@ -609,7 +609,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		await reader.afterConsolidated({
@@ -630,13 +630,13 @@ describe("PendingEpisodesReader", () => {
 	});
 
 	it("countNewSessions returns 1 (conservative) before prepare() is called", () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		// prepare() not called — should signal "there may be pending episodes"
 		expect(reader.countNewSessions(0)).toBe(1);
 	});
 
 	it("countNewSessions returns 0 after prepare() when table is empty", async () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0); // table is empty
 		// After prepare(), genuinely empty result must return 0, not 1
 		expect(reader.countNewSessions(0)).toBe(0);
@@ -663,7 +663,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 		expect(reader.countNewSessions(0)).toBe(2);
 		// Filtered by cursor

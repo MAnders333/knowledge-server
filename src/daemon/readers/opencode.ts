@@ -2,10 +2,7 @@ import { Database } from "bun:sqlite";
 import type { Statement } from "bun:sqlite";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -113,8 +110,8 @@ export class OpenCodeEpisodeReader implements IEpisodeReader {
 	private _textPartsStmt: Statement | null = null;
 	private _toolPartsStmt: Statement | null = null;
 
-	constructor(dbPath?: string, isExcluded: DirectoryExclusion = noExclusion) {
-		this.dbPath = dbPath ?? config.opencodeDbPath;
+	constructor(dbPath: string, isExcluded: DirectoryExclusion) {
+		this.dbPath = dbPath;
 		this.isExcluded = isExcluded;
 	}
 

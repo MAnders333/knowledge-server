@@ -7,12 +7,8 @@ import {
 	statSync,
 } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { config } from "../../config.js";
 import { approxTokens } from "../../domain/tokens.js";
-import {
-	type DirectoryExclusion,
-	noExclusion,
-} from "../../excluded-directories.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type { Episode, IEpisodeReader, ProcessedRange } from "../../types.js";
 import { MAX_TOKENS_PER_EPISODE, recordSkip } from "./shared.js";
@@ -50,8 +46,8 @@ export class LocalFilesEpisodeReader implements IEpisodeReader {
 	/** Every file in this reader shares the directory, so one decision covers all of them. */
 	private readonly dirExcluded: boolean;
 
-	constructor(dir?: string, isExcluded: DirectoryExclusion = noExclusion) {
-		this.dir = dir ?? config.localFilesDir;
+	constructor(dir: string, isExcluded: DirectoryExclusion) {
+		this.dir = dir;
 		this.dirExcluded = isExcluded(this.dir);
 	}
 

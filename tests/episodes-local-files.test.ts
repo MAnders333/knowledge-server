@@ -31,6 +31,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalFilesEpisodeReader } from "../src/daemon/readers/local-files";
 import { MAX_TOKENS_PER_EPISODE } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 import { directoryExclusion } from "../src/excluded-directories";
 import * as loggerModule from "../src/logger";
 
@@ -86,7 +87,7 @@ beforeEach(() => {
 	tmpDir = mkdtempSync(join(tmpdir(), "ks-localfiles-test-"));
 	knowledgeDir = join(tmpDir, "knowledge");
 	mkdirSync(knowledgeDir);
-	reader = new LocalFilesEpisodeReader(knowledgeDir);
+	reader = new LocalFilesEpisodeReader(knowledgeDir, noExclusion);
 });
 
 afterEach(() => {
@@ -100,6 +101,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 	it("getCandidateSessions returns [] when dir does not exist", () => {
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		const result = absentReader.getCandidateSessions(0);
 		expect(result).toEqual([]);
@@ -109,6 +111,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 	it("countNewSessions returns 0 when dir does not exist", () => {
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		expect(absentReader.countNewSessions(0)).toBe(0);
 		absentReader.close();
@@ -119,6 +122,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 		// getNewEpisodes([]) is the natural call-site behaviour for an absent directory.
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		const candidates = absentReader.getCandidateSessions(0);
 		expect(candidates).toEqual([]); // sanity check

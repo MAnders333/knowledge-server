@@ -26,6 +26,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 
 // ── Schema helpers ─────────────────────────────────────────────────────────────
 
@@ -70,7 +71,7 @@ beforeEach(() => {
 	// Open with write access to seed data
 	openCodeDb = new Database(dbPath);
 	createSchema(openCodeDb);
-	reader = new OpenCodeEpisodeReader(dbPath);
+	reader = new OpenCodeEpisodeReader(dbPath, noExclusion);
 });
 
 afterEach(() => {

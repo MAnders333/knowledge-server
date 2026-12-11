@@ -31,6 +31,7 @@ import { OpenCodeEpisodeReader } from "../src/daemon/readers/opencode";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
 import { DomainRouter } from "../src/domain/domain-router";
+import { noExclusion } from "../src/excluded-directories";
 import { fakeEmbedding } from "./fixtures";
 
 // ── helpers ───────────────────────────────────────────────────────────────────
@@ -105,7 +106,7 @@ describe("Domain routing via DomainRouter + ConsolidationEngine", () => {
 		]);
 		const router = new DomainRouter(config, storeMap, personalDb);
 		const activation = new ActivationEngine(personalDb, [personalDb, workDb]);
-		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath);
+		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath, noExclusion);
 		const engine = new ConsolidationEngine(
 			personalDb,
 			serverStateDb,
@@ -181,7 +182,7 @@ describe("Domain routing via DomainRouter + ConsolidationEngine", () => {
 			new Set(["work"]),
 		);
 		const activation = new ActivationEngine(personalDb, [personalDb]);
-		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath);
+		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath, noExclusion);
 		const engine = new ConsolidationEngine(
 			personalDb,
 			serverStateDb,
@@ -244,7 +245,7 @@ describe("Domain routing via DomainRouter + ConsolidationEngine", () => {
 		]);
 		const router = new DomainRouter(config, storeMap, personalDb);
 		const activation = new ActivationEngine(personalDb, [personalDb, workDb]);
-		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath);
+		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath, noExclusion);
 		const engine = new ConsolidationEngine(
 			personalDb,
 			serverStateDb,
@@ -312,7 +313,7 @@ describe("Domain routing via DomainRouter + ConsolidationEngine", () => {
 		const now = Date.now();
 		// Single-store mode — no DomainRouter
 		const activation = new ActivationEngine(personalDb);
-		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath);
+		const reader = new OpenCodeEpisodeReader(fakeOpenCodeDbPath, noExclusion);
 		const engine = new ConsolidationEngine(
 			personalDb,
 			serverStateDb,

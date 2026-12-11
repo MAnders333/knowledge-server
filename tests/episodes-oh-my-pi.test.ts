@@ -28,6 +28,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
 
 const CWD = "/Users/test/project";
 const SESSION_ID = "01a0e75b-1962-7000-b289-432b0cefbdbe";
@@ -137,7 +138,10 @@ describe("resolveOhMyPiSessionsDirs", () => {
 
 describe("OhMyPiEpisodeReader", () => {
 	it("carries the oh-my-pi source id (idempotency separate from pi)", () => {
-		const reader = new OhMyPiEpisodeReader([join(root, "agent", "sessions")]);
+		const reader = new OhMyPiEpisodeReader(
+			[join(root, "agent", "sessions")],
+			noExclusion,
+		);
 		try {
 			expect(reader.source).toBe("oh-my-pi");
 		} finally {
@@ -149,7 +153,7 @@ describe("OhMyPiEpisodeReader", () => {
 		const sessionsDir = join(root, "agent", "sessions");
 		writeSession(sessionsDir);
 
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const candidates = reader.getCandidateSessions(0);
 			expect(candidates).toHaveLength(1);
@@ -253,7 +257,7 @@ describe("OhMyPiEpisodeReader — chunk growth (ARC-07)", () => {
 			ompHeader(SESSION_ID, T0),
 			...ompTurns(0, 4, T0),
 		]);
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const candidates = () => reader.getCandidateSessions(0).map((c) => c.id);
 			const first = reader.getNewEpisodes(candidates(), new Map());
@@ -295,7 +299,7 @@ describe("OhMyPiEpisodeReader — tail hold-back (ARC-07)", () => {
 			ompHeader(OTHER_ID, now - 7_200_000),
 			...ompTurns(0, 4, now - 7_200_000),
 		]);
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const candidates = () => reader.getCandidateSessions(0).map((c) => c.id);
 			const first = reader.getNewEpisodes(candidates(), new Map());
@@ -340,7 +344,7 @@ describe("OhMyPiEpisodeReader — poison pills (ARC-07)", () => {
 			ompHeader(OTHER_ID, T0),
 			...ompTurns(0, 4, T0),
 		]);
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const episodes = reader.getNewEpisodes(
 				reader.getCandidateSessions(0).map((c) => c.id),
@@ -364,7 +368,7 @@ describe("OhMyPiEpisodeReader — poison pills (ARC-07)", () => {
 		]);
 		// Listed as *.jsonl and stat-able, but reading it as a file fails.
 		mkdirSync(join(sessionsDir, OMP_PROJECT, "broken.jsonl"));
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const episodes = reader.getNewEpisodes(
 				reader.getCandidateSessions(0).map((c) => c.id),
@@ -473,7 +477,7 @@ describe("OhMyPiEpisodeReader — injected context is never re-captured", () => 
 			`${lines.join("\n")}\n`,
 		);
 
-		const reader = new OhMyPiEpisodeReader([sessionsDir]);
+		const reader = new OhMyPiEpisodeReader([sessionsDir], noExclusion);
 		try {
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes(
