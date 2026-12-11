@@ -324,12 +324,13 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 						workspaceFolders = folders;
 					}
 				} catch (err) {
-					// Non-fatal — we can still read sessions without workspace info
+					// Fail closed: without the folders the workspace cannot be checked for exclusion.
 					recordSkip(
 						this.source,
 						wsJsonPath,
-						`unreadable workspace.json: ${errorMessage(err)}`,
+						`unreadable workspace.json; its sessions are not read: ${errorMessage(err)}`,
 					);
+					continue;
 				}
 			}
 

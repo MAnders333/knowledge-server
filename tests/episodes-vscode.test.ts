@@ -1383,3 +1383,30 @@ describe("VSCodeEpisodeReader — directory exclusion", () => {
 		}
 	});
 });
+
+describe("VSCodeEpisodeReader — unreadable workspace.json", () => {
+	it("skips a workspace whose workspace.json is corrupt, and counts the skip", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeFileSync(join(wsDir, "workspace.json"), "{ not json");
+			writeSession(
+				chatDir,
+				"session-1.json",
+				makeSession({
+					requests: [0, 1, 2, 3].map((i) => ({
+						messageText: `question ${i}`,
+						response: [{ kind: "markdown", value: `answer ${i}` }],
+					})),
+				}),
+			);
+			const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
+
+			takeSkipCount(reader.source);
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			expect(takeSkipCount(reader.source)).toBeGreaterThan(0);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+});
