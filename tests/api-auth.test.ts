@@ -9,6 +9,7 @@ import { createApp } from "../src/api/server";
 import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 
 const STABLE_TOKEN = "stable-admin-token-0123456789";
 const HOST = { Host: "127.0.0.1:3179" };
@@ -47,6 +48,7 @@ describe("admin token gate", () => {
 			adminToken: STABLE_TOKEN,
 			adminTokenIsStable,
 			readsProtected,
+			isExcludedDirectory: noExclusion,
 		});
 	}
 

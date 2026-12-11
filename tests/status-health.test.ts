@@ -11,6 +11,7 @@ import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import type { IKnowledgeStore } from "../src/db/interface";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 import {
 	type HealthInput,
 	LLM_DEGRADED_FAILING_RUNS,
@@ -237,6 +238,7 @@ describe("GET /status health", () => {
 			readDbs,
 			writableDbs: [db],
 			runtime,
+			isExcludedDirectory: noExclusion,
 		});
 	}
 

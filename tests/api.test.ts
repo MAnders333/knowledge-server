@@ -12,6 +12,7 @@ import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import type { KnowledgeDB } from "../src/db/sqlite/index";
 import { KnowledgeDB as KnowledgeDBImpl } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 import type { KnowledgeEntry } from "../src/types";
 
 // Intentionally static string — production uses a random token generated at startup.
@@ -108,6 +109,7 @@ describe("HTTP API", () => {
 			activation,
 			consolidation,
 			adminToken: TEST_ADMIN_TOKEN,
+			isExcludedDirectory: noExclusion,
 		});
 	});
 
@@ -322,6 +324,7 @@ describe("HTTP API", () => {
 				activation: busyActivation,
 				consolidation: busyConsolidation,
 				adminToken: TEST_ADMIN_TOKEN,
+				isExcludedDirectory: noExclusion,
 			});
 			const res = await withHostHeader(busyApp).request("/consolidate", {
 				method: "POST",
@@ -844,6 +847,7 @@ describe("HTTP API", () => {
 				consolidation: mockConsolidation,
 				adminToken: TEST_ADMIN_TOKEN,
 				readDbs: [db, db2],
+				isExcludedDirectory: noExclusion,
 			});
 
 			// All resolution types should return 422

@@ -226,6 +226,8 @@ export async function main() {
 				const response = await fetch(url, {
 					headers: {
 						"x-knowledge-client": "mcp",
+						// The MCP process runs in the agent's working directory: the server gates excluded ones.
+						"x-knowledge-cwd": encodeURIComponent(process.cwd()),
 						...readCallHeaders(config.adminToken),
 					},
 					signal: AbortSignal.timeout(15_000),

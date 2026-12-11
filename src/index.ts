@@ -406,6 +406,7 @@ Run \`knowledge-server help-advanced\` for additional commands.
 		adminToken,
 		adminTokenIsStable,
 		unavailableStoreIds: registry.unavailableStoreIds,
+		isExcludedDirectory: registry.isExcludedDirectory,
 		readDbs: registry.readStores(),
 		writableDbs: registry.writableStores(),
 		serverPort: registry.port,

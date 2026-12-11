@@ -379,7 +379,7 @@ export default function knowledgeExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	pi.on("before_agent_start", async (event, _ctx) => {
+	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			const queryText = event.prompt ?? "";
 
@@ -396,7 +396,11 @@ export default function knowledgeExtension(pi: ExtensionAPI) {
 			const response = await fetch(
 				`${KNOWLEDGE_SERVER_URL}/activate?${params.toString()}`,
 				{
-					headers: { "x-knowledge-client": "pi", ...AUTH_HEADERS },
+					headers: {
+						"x-knowledge-client": "pi",
+						"x-knowledge-cwd": encodeURIComponent(ctx.cwd),
+						...AUTH_HEADERS,
+					},
 					signal: AbortSignal.timeout(5000),
 				},
 			);
