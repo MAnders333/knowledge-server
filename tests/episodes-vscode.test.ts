@@ -36,7 +36,7 @@ import {
 	resolveVSCodeDataDir,
 	resolveWorkspaceFolder,
 } from "../src/daemon/readers/vscode";
-import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import type { ProcessedRange } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -1275,5 +1275,111 @@ describe("resolveWorkspaceFolder — bare % (ARC-07)", () => {
 		expect(resolveWorkspaceFolder("file:///Users/x/100%/project")).toBe(
 			"/Users/x/100%/project",
 		);
+	});
+});
+
+describe("VSCodeEpisodeReader — directory exclusion", () => {
+	/** One chat session with four requests, so the workspace has readable content. */
+	function writeChat(chatDir: string): void {
+		writeSession(
+			chatDir,
+			"session-1.json",
+			makeSession({
+				requests: [0, 1, 2, 3].map((i) => ({
+					messageText: `question ${i}`,
+					response: [{ kind: "markdown", value: `answer ${i}` }],
+				})),
+			}),
+		);
+	}
+
+	it("skips a single-folder workspace whose folder is excluded", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeWorkspaceJson(wsDir, join(tmpDir, "private"));
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("skips a multi-root workspace when any one of its folders is excluded", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			const workspaceFile = join(tmpDir, "team.code-workspace");
+			// A .code-workspace file is JSONC: comments and trailing commas are allowed.
+			writeFileSync(
+				workspaceFile,
+				`{
+					// one shared folder and one private one
+					"folders": [{ "path": "app" }, { "path": "private" },],
+				}`,
+			);
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({ workspace: `file://${workspaceFile}` }),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps a multi-root workspace whose folders all lie outside the excluded directory", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			const workspaceFile = join(tmpDir, "team.code-workspace");
+			writeFileSync(
+				workspaceFile,
+				JSON.stringify({ folders: [{ path: "app" }, { path: "lib" }] }),
+			);
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({ workspace: `file://${workspaceFile}` }),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toHaveLength(1);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("fails closed when a multi-root workspace file cannot be read", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({
+					workspace: `file://${join(tmpDir, "missing.code-workspace")}`,
+				}),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
 	});
 });
