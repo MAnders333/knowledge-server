@@ -32,7 +32,7 @@ import {
 	resolveCursorDbPath,
 } from "../src/daemon/readers/cursor";
 import { takeSkipCount } from "../src/daemon/readers/shared";
-import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import type { ProcessedRange } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -1499,5 +1499,72 @@ describe("CursorEpisodeReader — bare % in file URIs (ARC-07)", () => {
 		const episodes = runCursor(db);
 		expect(episodes).toHaveLength(1);
 		expect(episodes[0].directory).toBe("/Users/x/100%/src");
+	});
+});
+
+describe("CursorEpisodeReader — directory exclusion", () => {
+	/** A chat whose composerData lists the given file:// URIs as context. */
+	function chatTouching(uris: string[]): Database {
+		const db = createDb();
+		db.run("INSERT INTO cursorDiskKV (key, value) VALUES (?, ?)", [
+			`composerData:${COMPOSER_A}`,
+			JSON.stringify({
+				composerId: COMPOSER_A,
+				name: "Chat",
+				createdAt: BASE,
+				lastUpdatedAt: BASE + 10_000,
+				conversation: [
+					{ type: 1, bubbleId: "b1", text: "Look at this file" },
+					{ type: 2, bubbleId: "b2", text: "Done" },
+					{ type: 1, bubbleId: "b3", text: "Thanks" },
+					{ type: 2, bubbleId: "b4", text: "Welcome" },
+				],
+				context: {
+					fileSelections: uris.map((external) => ({ uri: { external } })),
+				},
+			}),
+		]);
+		return db;
+	}
+
+	it("excludes a chat that touched an excluded path, even when the common prefix lies above it", () => {
+		const { path, cleanup } = dbToFile(
+			chatTouching([
+				"file:///Users/x/.zshrc",
+				"file:///Users/x/work/private/1on1.ts",
+			]),
+		);
+		try {
+			const reader = new CursorEpisodeReader(
+				path,
+				directoryExclusion(["/Users/x/work/private"]),
+			);
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			expect(reader.getNewEpisodes([COMPOSER_A], new Map())).toEqual([]);
+			reader.close();
+		} finally {
+			cleanup();
+		}
+	});
+
+	it("keeps a chat whose every path lies outside the excluded directory", () => {
+		const { path, cleanup } = dbToFile(
+			chatTouching([
+				"file:///Users/x/work/app/a.ts",
+				"file:///Users/x/work/app/b.ts",
+			]),
+		);
+		try {
+			const reader = new CursorEpisodeReader(
+				path,
+				directoryExclusion(["/Users/x/work/private"]),
+			);
+			expect(reader.getCandidateSessions(0).map((c) => c.id)).toEqual([
+				COMPOSER_A,
+			]);
+			reader.close();
+		} finally {
+			cleanup();
+		}
 	});
 });

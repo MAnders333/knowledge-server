@@ -391,10 +391,18 @@ export class CursorEpisodeReader implements IEpisodeReader {
 		// Skip sessions with no conversation data at all
 		if (inlineTurns.length === 0 && headers.length === 0) return null;
 
-		// Resolve workspace root from file:// URIs scattered across DB entries
-		const directory = this.resolveWorkspaceRoot(sessionId, raw);
+		// Collect every file the chat touched, from the file:// URIs scattered across DB entries
+		const filePaths = this.collectWorkspaceFilePaths(sessionId, raw);
+		const directory = longestCommonDirectoryPrefix(filePaths);
+		// A chat that touched any excluded path is excluded, even when the common prefix of all
+		// its paths lies above the excluded directory (~/.zshrc beside ~/work/private/a.ts).
+		if (
+			this.isExcluded(directory) ||
+			filePaths.some((p) => this.isExcluded(p))
+		) {
+			return null;
+		}
 		const projectName = directory ? basename(directory) : "";
-		if (this.isExcluded(directory)) return null;
 
 		return {
 			sessionId,
@@ -639,9 +647,8 @@ export class CursorEpisodeReader implements IEpisodeReader {
 	// ── Workspace root resolution ────────────────────────────────────────────
 
 	/**
-	 * Resolve the workspace root directory for a Cursor session by collecting
-	 * absolute file:// URIs from all available sources in the DB, then computing
-	 * the longest common directory prefix.
+	 * Collect the absolute file paths a Cursor session touched, from all available sources
+	 * in the DB. The workspace directory is their longest common prefix.
 	 *
 	 * Sources probed (in order, stops early once paths are found):
 	 * 1. composerData itself — context.fileSelections, allAttachedFileCodeChunksUris
@@ -649,18 +656,18 @@ export class CursorEpisodeReader implements IEpisodeReader {
 	 * 3. bubbleId:<id>:* — codebase context chunks, relevant files
 	 * 4. messageRequestContext:<id>:* — currentFileLocationData, git status
 	 *
-	 * Returns "" if no file paths can be found (pure chat session).
+	 * Returns an empty array when no file path can be found (pure chat session).
 	 */
-	private resolveWorkspaceRoot(
+	private collectWorkspaceFilePaths(
 		sessionId: string,
 		composerDataRaw: string,
-	): string {
+	): string[] {
 		let db: Database;
 		try {
 			db = this.getDb();
 		} catch (err) {
 			recordSkip(this.source, sessionId, `unreadable: ${errorMessage(err)}`);
-			return "";
+			return [];
 		}
 
 		const filePaths: string[] = [];
@@ -731,10 +738,7 @@ export class CursorEpisodeReader implements IEpisodeReader {
 			}
 		}
 
-		if (filePaths.length === 0) return "";
-		if (filePaths.length === 1) return dirname(filePaths[0]);
-
-		return longestCommonDirectoryPrefix(filePaths);
+		return filePaths;
 	}
 }
 
