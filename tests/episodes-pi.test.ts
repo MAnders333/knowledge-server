@@ -39,6 +39,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -139,7 +140,7 @@ beforeEach(() => {
 	projectPath = join(agentSessions, PROJECT_DIR);
 	mkdirSync(projectPath, { recursive: true });
 	sessionFilePath = join(projectPath, SESSION_FILE);
-	reader = new PiEpisodeReader([agentSessions]);
+	reader = new PiEpisodeReader([agentSessions], "pi", noExclusion);
 });
 
 afterEach(() => {
@@ -943,5 +944,46 @@ describe("PiEpisodeReader — poison pills (ARC-07)", () => {
 		const episodes = episodesNow(reader);
 		expect(episodes.map((ep) => ep.sessionId)).toEqual([SESSION_UUID]);
 		expect(takeSkipCount("pi")).toBeGreaterThan(0);
+	});
+});
+
+describe("PiEpisodeReader — directory exclusion", () => {
+	const PRIVATE = "/home/user/private";
+
+	it("skips a session whose header cwd is excluded, for candidates and episodes", () => {
+		writeSession([
+			headerRecord({
+				id: SESSION_UUID,
+				cwd: `${PRIVATE}/1on1`,
+				timestamp: ts(BASE),
+			}),
+			...fourMessages(),
+		]);
+		const excluded = new PiEpisodeReader(
+			[agentSessions],
+			"pi",
+			directoryExclusion([PRIVATE]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		expect(excluded.getNewEpisodes([SESSION_UUID], new Map())).toEqual([]);
+		excluded.close();
+	});
+
+	it("keeps a session whose cwd lies outside the excluded directory", () => {
+		writeSession([
+			headerRecord({ id: SESSION_UUID, cwd: CWD, timestamp: ts(BASE) }),
+			...fourMessages(),
+		]);
+		const kept = new PiEpisodeReader(
+			[agentSessions],
+			"pi",
+			directoryExclusion([PRIVATE]),
+		);
+
+		expect(kept.getCandidateSessions(0).map((c) => c.id)).toEqual([
+			SESSION_UUID,
+		]);
+		kept.close();
 	});
 });

@@ -20,7 +20,7 @@
  *   - resolveCursorDbPath() — env var branch
  */
 import { Database } from "bun:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +32,8 @@ import {
 	resolveCursorDbPath,
 } from "../src/daemon/readers/cursor";
 import { takeSkipCount } from "../src/daemon/readers/shared";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
+import { logger } from "../src/logger";
 import type { ProcessedRange } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -177,7 +179,7 @@ describe("CursorEpisodeReader.getCandidateSessions", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(BASE);
 			expect(candidates).toHaveLength(1);
 			expect(candidates[0].id).toBe(COMPOSER_A);
@@ -199,7 +201,7 @@ describe("CursorEpisodeReader.getCandidateSessions", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			// cursor is exactly at lastUpdatedAt — must be excluded (not strictly greater)
 			expect(reader.getCandidateSessions(BASE)).toHaveLength(0);
 			reader.close();
@@ -231,7 +233,7 @@ describe("CursorEpisodeReader.getCandidateSessions", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(BASE - 1);
 			expect(candidates).toHaveLength(2);
 			expect(candidates[0].id).toBe(COMPOSER_B); // earlier first
@@ -264,7 +266,7 @@ describe("CursorEpisodeReader.getCandidateSessions", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(BASE - 1, 1);
 			expect(candidates).toHaveLength(1);
 			reader.close();
@@ -286,7 +288,7 @@ describe("CursorEpisodeReader.countNewSessions", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.countNewSessions(BASE)).toBe(1);
 			expect(reader.countNewSessions(BASE + 5000)).toBe(0);
 			reader.close();
@@ -312,7 +314,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format A (inline turns)", () =>
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 
@@ -352,7 +354,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format A (inline turns)", () =>
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes[0].sessionTitle).toBe("Summary Title");
@@ -382,7 +384,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format A (inline turns)", () =>
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -409,7 +411,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format A (inline turns)", () =>
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -442,7 +444,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format B (bubble headers)", () 
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 
@@ -472,7 +474,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format B (bubble headers)", () 
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -500,7 +502,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format B (bubble headers)", () 
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -550,7 +552,7 @@ describe("CursorEpisodeReader.getNewEpisodes — Format B (bubble headers)", () 
 		}
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			// Should produce an episode from the 5 present bubbles (missing one is silently skipped)
@@ -579,7 +581,7 @@ describe("CursorEpisodeReader.getNewEpisodes — minSessionMessages filter", () 
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(0);
@@ -605,7 +607,7 @@ describe("CursorEpisodeReader.getNewEpisodes — processedRanges exclusion", () 
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 
 			// First call: get the episode range
@@ -643,7 +645,7 @@ describe("CursorEpisodeReader — edge cases", () => {
 		const db = createDb();
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			expect(reader.countNewSessions(0)).toBe(0);
 			reader.close();
@@ -665,7 +667,7 @@ describe("CursorEpisodeReader — edge cases", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			reader.close();
 		} finally {
@@ -681,7 +683,7 @@ describe("CursorEpisodeReader — edge cases", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			reader.close();
 		} finally {
@@ -713,7 +715,7 @@ describe("CursorEpisodeReader — edge cases", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			reader.close();
 		} finally {
@@ -735,7 +737,7 @@ describe("CursorEpisodeReader — edge cases", () => {
 		});
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -960,7 +962,7 @@ describe("CursorEpisodeReader — workspace root resolution", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -1012,7 +1014,7 @@ describe("CursorEpisodeReader — workspace root resolution", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -1044,7 +1046,7 @@ describe("CursorEpisodeReader — workspace root resolution", () => {
 		]);
 		const { path, cleanup } = dbToFile(db);
 		try {
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const candidates = reader.getCandidateSessions(0);
 			const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 			expect(episodes).toHaveLength(1);
@@ -1083,7 +1085,7 @@ function withBubbleIds(turns: CursorTurn[]) {
 function runCursor(db: Database) {
 	const { path, cleanup } = dbToFile(db);
 	try {
-		const reader = new CursorEpisodeReader(path);
+		const reader = new CursorEpisodeReader(path, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		reader.close();
@@ -1243,7 +1245,7 @@ function writeComposer(
 
 /** Fresh reader over `path`; episodes for every candidate session. */
 function episodesWith(path: string, processed: ProcessedRange[] = []) {
-	const reader = new CursorEpisodeReader(path);
+	const reader = new CursorEpisodeReader(path, noExclusion);
 	try {
 		const ids = reader.getCandidateSessions(0).map((c) => c.id);
 		return reader.getNewEpisodes(ids, new Map([[COMPOSER_A, processed]]));
@@ -1376,7 +1378,7 @@ describe("CursorEpisodeReader — poison pills (ARC-07)", () => {
 		const { path, cleanup } = dbToFile(db);
 		try {
 			takeSkipCount("cursor");
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			const ids = reader
 				.getCandidateSessions(0)
 				.map((c) => c.id)
@@ -1458,7 +1460,7 @@ describe("CursorEpisodeReader — poison pills (ARC-07)", () => {
 		writeFileSync(path, "this is not a sqlite database");
 		try {
 			takeSkipCount("cursor");
-			const reader = new CursorEpisodeReader(path);
+			const reader = new CursorEpisodeReader(path, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			expect(takeSkipCount("cursor")).toBeGreaterThan(0);
 			reader.close();
@@ -1498,5 +1500,108 @@ describe("CursorEpisodeReader — bare % in file URIs (ARC-07)", () => {
 		const episodes = runCursor(db);
 		expect(episodes).toHaveLength(1);
 		expect(episodes[0].directory).toBe("/Users/x/100%/src");
+	});
+});
+
+describe("CursorEpisodeReader — directory exclusion", () => {
+	/** A chat whose composerData lists the given file:// URIs as context. */
+	function chatTouching(uris: string[]): Database {
+		const db = createDb();
+		db.run("INSERT INTO cursorDiskKV (key, value) VALUES (?, ?)", [
+			`composerData:${COMPOSER_A}`,
+			JSON.stringify({
+				composerId: COMPOSER_A,
+				name: "Chat",
+				createdAt: BASE,
+				lastUpdatedAt: BASE + 10_000,
+				conversation: [
+					{ type: 1, bubbleId: "b1", text: "Look at this file" },
+					{ type: 2, bubbleId: "b2", text: "Done" },
+					{ type: 1, bubbleId: "b3", text: "Thanks" },
+					{ type: 2, bubbleId: "b4", text: "Welcome" },
+				],
+				context: {
+					fileSelections: uris.map((external) => ({ uri: { external } })),
+				},
+			}),
+		]);
+		return db;
+	}
+
+	it("excludes a chat that touched an excluded path, even when the common prefix lies above it", () => {
+		const { path, cleanup } = dbToFile(
+			chatTouching([
+				"file:///Users/x/.zshrc",
+				"file:///Users/x/work/private/1on1.ts",
+			]),
+		);
+		try {
+			const reader = new CursorEpisodeReader(
+				path,
+				directoryExclusion(["/Users/x/work/private"]),
+			);
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			expect(reader.getNewEpisodes([COMPOSER_A], new Map())).toEqual([]);
+			reader.close();
+		} finally {
+			cleanup();
+		}
+	});
+
+	it("keeps a chat whose every path lies outside the excluded directory", () => {
+		const { path, cleanup } = dbToFile(
+			chatTouching([
+				"file:///Users/x/work/app/a.ts",
+				"file:///Users/x/work/app/b.ts",
+			]),
+		);
+		try {
+			const reader = new CursorEpisodeReader(
+				path,
+				directoryExclusion(["/Users/x/work/private"]),
+			);
+			expect(reader.getCandidateSessions(0).map((c) => c.id)).toEqual([
+				COMPOSER_A,
+			]);
+			reader.close();
+		} finally {
+			cleanup();
+		}
+	});
+});
+
+describe("CursorEpisodeReader — chats without a resolvable directory", () => {
+	it("logs their count once per run, when the reader closes", () => {
+		const db = createDb();
+		insertFormatA(db, COMPOSER_A, {
+			turns: [
+				{ type: 1, bubbleId: "b1", text: "hello" },
+				{ type: 2, bubbleId: "b2", text: "hi" },
+				{ type: 1, bubbleId: "b3", text: "thanks" },
+				{ type: 2, bubbleId: "b4", text: "welcome" },
+			],
+		});
+		const { path, cleanup } = dbToFile(db);
+		const logged: string[] = [];
+		const spy = spyOn(logger, "log").mockImplementation(
+			(...args: unknown[]) => {
+				logged.push(args.map((a) => String(a)).join(" "));
+			},
+		);
+		try {
+			const reader = new CursorEpisodeReader(path, noExclusion);
+			expect(reader.getCandidateSessions(0)).toHaveLength(1);
+			reader.close();
+			reader.close();
+
+			const lines = logged.filter((line) =>
+				line.includes("no resolvable directory"),
+			);
+			expect(lines).toHaveLength(1);
+			expect(lines[0]).toContain("1 Cursor session(s)");
+		} finally {
+			spy.mockRestore();
+			cleanup();
+		}
 	});
 });

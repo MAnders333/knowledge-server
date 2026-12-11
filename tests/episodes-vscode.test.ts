@@ -36,6 +36,7 @@ import {
 	resolveVSCodeDataDir,
 	resolveWorkspaceFolder,
 } from "../src/daemon/readers/vscode";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import type { ProcessedRange } from "../src/types";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ describe("VSCodeEpisodeReader.getCandidateSessions", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(BASE);
 		expect(candidates).toHaveLength(1);
 		expect(candidates[0].id).toBe("session-1");
@@ -155,7 +156,7 @@ describe("VSCodeEpisodeReader.getCandidateSessions", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		// cursor is exactly at lastMessageDate — must be excluded (strictly greater than)
 		expect(reader.getCandidateSessions(BASE)).toHaveLength(0);
 		reader.close();
@@ -187,7 +188,7 @@ describe("VSCodeEpisodeReader.getCandidateSessions", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(BASE - 1);
 		expect(candidates).toHaveLength(2);
 		expect(candidates[0].id).toBe("session-earlier");
@@ -211,7 +212,7 @@ describe("VSCodeEpisodeReader.getCandidateSessions", () => {
 			);
 		}
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(BASE - 1, 2);
 		expect(candidates).toHaveLength(2);
 		reader.close();
@@ -242,7 +243,7 @@ describe("VSCodeEpisodeReader.countNewSessions", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.countNewSessions(BASE)).toBe(1);
 		// lastMessageDate (BASE+5000) is not strictly greater than BASE+5000 — excluded
 		expect(reader.countNewSessions(BASE + 5000)).toBe(0);
@@ -286,7 +287,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — basic extraction", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 
@@ -314,7 +315,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — basic extraction", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].sessionTitle).toContain("abcd1234");
@@ -335,7 +336,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — basic extraction", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].projectName).toBe("my-project");
@@ -368,7 +369,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — basic extraction", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].startMessageId).toBe("req-aaa");
@@ -408,7 +409,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — response part kind filtering", 
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].content).toContain("Here is the summary");
@@ -433,7 +434,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — response part kind filtering", 
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].content).toContain("Markdown explanation");
@@ -456,7 +457,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — response part kind filtering", 
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].content).toContain("Vulnerability found");
@@ -489,7 +490,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — response part kind filtering", 
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes[0].content).toContain("Tool completed successfully");
@@ -528,7 +529,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -546,7 +547,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			],
 		});
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -559,7 +560,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			requests: [{ requestId: "r1", message: { text: "hi" }, response: [] }],
 		});
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -579,7 +580,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -599,7 +600,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		expect(candidates).toHaveLength(1);
 		expect(candidates[0].id).toBe("session-good");
@@ -614,7 +615,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — session skip conditions", () =>
 			requests: [],
 		});
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -655,7 +656,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — minSessionMessages filter", () 
 			makeSession({ sessionId: "session-short", requests }),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		expect(episodes).toHaveLength(0);
@@ -699,7 +700,7 @@ describe("VSCodeEpisodeReader.getNewEpisodes — processedRanges exclusion", () 
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 
 		// First call: get the episode range
@@ -746,7 +747,7 @@ describe("VSCodeEpisodeReader — edge cases", () => {
 		// dataDir exists but has no User/workspaceStorage
 		const emptyDataDir = mkdtempSync(join(tmpdir(), "ks-vscode-empty-"));
 		try {
-			const reader = new VSCodeEpisodeReader(emptyDataDir);
+			const reader = new VSCodeEpisodeReader(emptyDataDir, noExclusion);
 			expect(reader.getCandidateSessions(0)).toHaveLength(0);
 			expect(reader.countNewSessions(0)).toBe(0);
 			reader.close();
@@ -759,7 +760,7 @@ describe("VSCodeEpisodeReader — edge cases", () => {
 		// wsDir exists but no chatSessions/ inside it
 		rmSync(chatDir, { recursive: true, force: true });
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		expect(reader.getCandidateSessions(0)).toHaveLength(0);
 		reader.close();
 	});
@@ -796,7 +797,7 @@ describe("VSCodeEpisodeReader — edge cases", () => {
 			}),
 		);
 
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		expect(candidates).toHaveLength(2);
 		const ids = candidates.map((c) => c.id);
@@ -930,7 +931,7 @@ describe("VSCodeEpisodeReader — injected knowledge guard", () => {
 			"s1.json",
 			makeSession({ sessionId: "session-1", requests }),
 		);
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const candidates = reader.getCandidateSessions(0);
 		const episodes = reader.getNewEpisodes([candidates[0].id], new Map());
 		reader.close();
@@ -1038,7 +1039,7 @@ function episodesNow(
 	dataDir: string,
 	processed = new Map<string, ProcessedRange[]>(),
 ) {
-	const reader = new VSCodeEpisodeReader(dataDir);
+	const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 	try {
 		const ids = reader.getCandidateSessions(0).map((c) => c.id);
 		return reader.getNewEpisodes(ids, processed);
@@ -1233,7 +1234,7 @@ describe("VSCodeEpisodeReader — poison pills (ARC-07)", () => {
 		);
 
 		takeSkipCount("vscode");
-		const reader = new VSCodeEpisodeReader(dataDir);
+		const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
 		const ids = reader
 			.getCandidateSessions(0)
 			.map((c) => c.id)
@@ -1274,5 +1275,138 @@ describe("resolveWorkspaceFolder — bare % (ARC-07)", () => {
 		expect(resolveWorkspaceFolder("file:///Users/x/100%/project")).toBe(
 			"/Users/x/100%/project",
 		);
+	});
+});
+
+describe("VSCodeEpisodeReader — directory exclusion", () => {
+	/** One chat session with four requests, so the workspace has readable content. */
+	function writeChat(chatDir: string): void {
+		writeSession(
+			chatDir,
+			"session-1.json",
+			makeSession({
+				requests: [0, 1, 2, 3].map((i) => ({
+					messageText: `question ${i}`,
+					response: [{ kind: "markdown", value: `answer ${i}` }],
+				})),
+			}),
+		);
+	}
+
+	it("skips a single-folder workspace whose folder is excluded", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeWorkspaceJson(wsDir, join(tmpDir, "private"));
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("skips a multi-root workspace when any one of its folders is excluded", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			const workspaceFile = join(tmpDir, "team.code-workspace");
+			// A .code-workspace file is JSONC: comments and trailing commas are allowed.
+			writeFileSync(
+				workspaceFile,
+				`{
+					// one shared folder and one private one
+					"folders": [{ "path": "app" }, { "path": "private" },],
+				}`,
+			);
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({ workspace: `file://${workspaceFile}` }),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("keeps a multi-root workspace whose folders all lie outside the excluded directory", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			const workspaceFile = join(tmpDir, "team.code-workspace");
+			writeFileSync(
+				workspaceFile,
+				JSON.stringify({ folders: [{ path: "app" }, { path: "lib" }] }),
+			);
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({ workspace: `file://${workspaceFile}` }),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(
+				dataDir,
+				directoryExclusion([join(tmpDir, "private")]),
+			);
+
+			expect(reader.getCandidateSessions(0)).toHaveLength(1);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+
+	it("fails closed when a multi-root workspace file cannot be read", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeFileSync(
+				join(wsDir, "workspace.json"),
+				JSON.stringify({
+					workspace: `file://${join(tmpDir, "missing.code-workspace")}`,
+				}),
+			);
+			writeChat(chatDir);
+			const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
+
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("VSCodeEpisodeReader — unreadable workspace.json", () => {
+	it("skips a workspace whose workspace.json is corrupt, and counts the skip", () => {
+		const { tmpDir, dataDir, wsDir, chatDir } = setupDataDir();
+		try {
+			writeFileSync(join(wsDir, "workspace.json"), "{ not json");
+			writeSession(
+				chatDir,
+				"session-1.json",
+				makeSession({
+					requests: [0, 1, 2, 3].map((i) => ({
+						messageText: `question ${i}`,
+						response: [{ kind: "markdown", value: `answer ${i}` }],
+					})),
+				}),
+			);
+			const reader = new VSCodeEpisodeReader(dataDir, noExclusion);
+
+			takeSkipCount(reader.source);
+			expect(reader.getCandidateSessions(0)).toEqual([]);
+			expect(takeSkipCount(reader.source)).toBeGreaterThan(0);
+			reader.close();
+		} finally {
+			rmSync(tmpDir, { recursive: true, force: true });
+		}
 	});
 });

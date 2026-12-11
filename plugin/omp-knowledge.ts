@@ -39,6 +39,8 @@ import { join } from "node:path";
  */
 interface OmpContext {
 	hasUI: boolean;
+	/** Working directory, when the runtime provides it; sent so the server can skip excluded directories. */
+	cwd?: string;
 	ui: {
 		notify(message: string, level?: string): void;
 		setStatus(key: string, text: string | undefined): void;
@@ -412,7 +414,7 @@ export default function knowledgeExtension(pi: ExtensionAPI) {
 		}
 	});
 
-	pi.on("before_agent_start", async (event, _ctx) => {
+	pi.on("before_agent_start", async (event, ctx) => {
 		try {
 			// "revive" fires for a parked subagent with an empty prompt: nothing to recall.
 			if (event.reason === "revive") return;
@@ -431,7 +433,11 @@ export default function knowledgeExtension(pi: ExtensionAPI) {
 			const response = await fetch(
 				`${KNOWLEDGE_SERVER_URL}/activate?${params.toString()}`,
 				{
-					headers: { "x-knowledge-client": "omp", ...AUTH_HEADERS },
+					headers: {
+						"x-knowledge-client": "omp",
+						"x-knowledge-cwd": encodeURIComponent(ctx.cwd ?? process.cwd()),
+						...AUTH_HEADERS,
+					},
 					signal: AbortSignal.timeout(5000),
 				},
 			);

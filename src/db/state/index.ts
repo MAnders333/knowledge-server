@@ -277,6 +277,32 @@ export class ServerStateDB implements IServerStateDB {
 		})();
 	}
 
+	async stagedDirectories(): Promise<string[]> {
+		const rows = this.db
+			.prepare("SELECT DISTINCT directory FROM pending_episodes")
+			.all() as Array<{ directory: string }>;
+		return rows.map((r) => r.directory);
+	}
+
+	async deletePendingEpisodesInDirectories(
+		directories: string[],
+	): Promise<void> {
+		if (directories.length === 0) return;
+		const json = JSON.stringify(directories);
+		this.db.transaction(() => {
+			this.db
+				.prepare(
+					"DELETE FROM pending_episode_attempts WHERE id IN (SELECT id FROM pending_episodes WHERE directory IN (SELECT value FROM json_each(?)))",
+				)
+				.run(json);
+			this.db
+				.prepare(
+					"DELETE FROM pending_episodes WHERE directory IN (SELECT value FROM json_each(?))",
+				)
+				.run(json);
+		})();
+	}
+
 	async recordPendingEpisodeFailures(
 		ids: string[],
 		error: string,

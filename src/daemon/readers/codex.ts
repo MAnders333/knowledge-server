@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -155,6 +156,7 @@ export class CodexEpisodeReader implements IEpisodeReader {
 	readonly source = "codex";
 
 	private readonly sessionsDir: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	/**
 	 * Cache of parsed sessions from the last getCandidateSessions call.
@@ -162,8 +164,9 @@ export class CodexEpisodeReader implements IEpisodeReader {
 	 */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(sessionsDir?: string) {
-		this.sessionsDir = sessionsDir ?? resolveCodexSessionsDir();
+	constructor(sessionsDir: string, isExcluded: DirectoryExclusion) {
+		this.sessionsDir = sessionsDir;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader ──────────────────────────────────────────────────────────
@@ -461,6 +464,19 @@ export class CodexEpisodeReader implements IEpisodeReader {
 				if (!Number.isNaN(t)) sessionStartMs = t;
 			}
 		}
+
+		// Excluded sessions stop here, before any message is extracted. A session that ran in
+		// an excluded directory at any point is excluded whole, as the Claude Code reader does:
+		// the session_meta cwd and every turn_context cwd are checked.
+		const cwds = new Set<string>(cwd ? [cwd] : []);
+		for (const record of records) {
+			if (record?.type !== "turn_context" || !isJsonObject(record.payload)) {
+				continue;
+			}
+			const turnCwd = "cwd" in record.payload ? record.payload.cwd : undefined;
+			if (typeof turnCwd === "string" && turnCwd) cwds.add(turnCwd);
+		}
+		if ([...cwds].some((dir) => this.isExcluded(dir))) return null;
 
 		// ── Pass 2: extract messages with the final sessionId ──────────────────
 		const messages: EpisodeMessage[] = [];

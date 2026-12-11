@@ -2,6 +2,7 @@ import {
 	type IServerStateDB,
 	PENDING_EPISODE_MAX_ATTEMPTS,
 } from "../../db/interface.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type {
 	Episode,
@@ -35,9 +36,15 @@ export class PendingEpisodesReader implements IEpisodeReader {
 	readonly source = "pending";
 
 	private readonly db: IServerStateDB;
+	private readonly isExcluded: DirectoryExclusion;
 
-	constructor(db: IServerStateDB) {
+	/**
+	 * @param isExcluded Directories excluded since their episodes were staged. Their
+	 *   staged rows are deleted by prepare() and never reach consolidation.
+	 */
+	constructor(db: IServerStateDB, isExcluded: DirectoryExclusion) {
 		this.db = db;
+		this.isExcluded = isExcluded;
 	}
 
 	getCandidateSessions(
@@ -61,6 +68,21 @@ export class PendingEpisodesReader implements IEpisodeReader {
 	}
 
 	/**
+	 * Delete every staged row, dead-lettered ones included, whose directory is excluded.
+	 * Works by directory rather than by the paged read, which skips dead-lettered rows.
+	 */
+	private async dropExcludedStaged(): Promise<void> {
+		const excluded = (await this.db.stagedDirectories()).filter((dir) =>
+			this.isExcluded(dir),
+		);
+		if (excluded.length === 0) return;
+		await this.db.deletePendingEpisodesInDirectories(excluded);
+		logger.log(
+			`[consolidation/pending] Dropped staged episodes from ${excluded.length} excluded director${excluded.length === 1 ? "y" : "ies"}.`,
+		);
+	}
+
+	/**
 	 * Pre-load all pending episodes from the staging table.
 	 * Called by ConsolidationEngine before getCandidateSessions.
 	 */
@@ -71,6 +93,10 @@ export class PendingEpisodesReader implements IEpisodeReader {
 		this._cachedRows = [];
 		this._cachedCandidates = [];
 		this._prepared = false;
+
+		// Staged rows from an excluded directory are deleted before any row is read, so an
+		// exclusion added after staging still keeps them out of consolidation.
+		await this.dropExcludedStaged();
 
 		// Blocked rows (their store is unavailable or already attempted) sit at the head
 		// of the queue. Page past them until a healthy row is found, bounded, so a long
@@ -85,6 +111,8 @@ export class PendingEpisodesReader implements IEpisodeReader {
 				if (seen.has(row.id)) continue;
 				seen.add(row.id);
 				fresh++;
+				// Rows staged since the sweep are dropped here and removed by the next sweep.
+				if (this.isExcluded(row.directory)) continue;
 				if (!isBlocked?.(row)) rows.push(row);
 			}
 			// A short page is the end of the queue. A page with no new rows cannot advance.

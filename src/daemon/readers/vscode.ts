@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir, platform } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -185,12 +186,14 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 	readonly source = "vscode";
 
 	private readonly dataDir: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	/** Session cache populated by getCandidateSessions, consumed by getNewEpisodes. */
 	private _sessionCache = new Map<string, ParsedSession>();
 
-	constructor(dataDir: string) {
+	constructor(dataDir: string, isExcluded: DirectoryExclusion) {
 		this.dataDir = dataDir;
+		this.isExcluded = isExcluded;
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -288,6 +291,7 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 			// Read workspace.json to get the project directory
 			let workspaceDir = "";
 			const wsJsonPath = join(wsDir, "workspace.json");
+			let workspaceFolders: string[] = [];
 			if (existsSync(wsJsonPath)) {
 				try {
 					const wsJson: unknown = JSON.parse(readFileSync(wsJsonPath, "utf8"));
@@ -298,17 +302,41 @@ export class VSCodeEpisodeReader implements IEpisodeReader {
 						typeof wsJson.folder === "string"
 					) {
 						workspaceDir = resolveWorkspaceFolder(wsJson.folder);
+						workspaceFolders = [workspaceDir];
+					} else if (
+						typeof wsJson === "object" &&
+						wsJson !== null &&
+						"workspace" in wsJson &&
+						typeof wsJson.workspace === "string"
+					) {
+						// Multi-root: the folders are listed in a .code-workspace file.
+						const folders = readCodeWorkspaceFolders(
+							resolveWorkspaceFolder(wsJson.workspace),
+						);
+						if (folders === undefined) {
+							recordSkip(
+								this.source,
+								wsJsonPath,
+								"multi-root workspace file unreadable; its sessions are not read",
+							);
+							continue;
+						}
+						workspaceFolders = folders;
 					}
 				} catch (err) {
-					// Non-fatal — we can still read sessions without workspace info
+					// Fail closed: without the folders the workspace cannot be checked for exclusion.
 					recordSkip(
 						this.source,
 						wsJsonPath,
-						`unreadable workspace.json: ${errorMessage(err)}`,
+						`unreadable workspace.json; its sessions are not read: ${errorMessage(err)}`,
 					);
+					continue;
 				}
 			}
 
+			// An excluded folder excludes the whole workspace, which is skipped before any of its
+			// chat files are read.
+			if (workspaceFolders.some((dir) => this.isExcluded(dir))) continue;
 			// Read all session JSON files in this workspace
 			let sessionFiles: string[];
 			try {
@@ -684,4 +712,37 @@ export function resolveVSCodeDataDir(): string | null {
 	}
 
 	return null;
+}
+
+/**
+ * The folders of a multi-root `.code-workspace` file as absolute paths. A relative
+ * `path` resolves against the file's own directory. Returns undefined when the file
+ * cannot be read or parsed, so the caller can fail closed.
+ */
+function readCodeWorkspaceFolders(workspacePath: string): string[] | undefined {
+	let parsed: unknown;
+	try {
+		// The file is JSONC: comments and trailing commas are allowed.
+		parsed = Bun.JSONC.parse(readFileSync(workspacePath, "utf8"));
+	} catch {
+		return undefined;
+	}
+	if (
+		typeof parsed !== "object" ||
+		parsed === null ||
+		!("folders" in parsed) ||
+		!Array.isArray(parsed.folders)
+	) {
+		return [];
+	}
+	const folders: string[] = [];
+	for (const entry of parsed.folders) {
+		if (typeof entry !== "object" || entry === null) continue;
+		if ("uri" in entry && typeof entry.uri === "string") {
+			folders.push(resolveWorkspaceFolder(entry.uri));
+		} else if ("path" in entry && typeof entry.path === "string") {
+			folders.push(resolve(dirname(workspacePath), entry.path));
+		}
+	}
+	return folders.filter((dir) => dir !== "");
 }

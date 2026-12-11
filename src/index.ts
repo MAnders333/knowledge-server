@@ -304,7 +304,7 @@ Run \`knowledge-server help-advanced\` for additional commands.
 		db,
 		serverStateDb,
 		activation,
-		[new PendingEpisodesReader(serverStateDb)],
+		[new PendingEpisodesReader(serverStateDb, registry.isExcludedDirectory)],
 		registry.domainRouter,
 		{
 			lockPath: consolidationLockPath(dataDir),
@@ -406,6 +406,7 @@ Run \`knowledge-server help-advanced\` for additional commands.
 		adminToken,
 		adminTokenIsStable,
 		unavailableStoreIds: registry.unavailableStoreIds,
+		isExcludedDirectory: registry.isExcludedDirectory,
 		readDbs: registry.readStores(),
 		writableDbs: registry.writableStores(),
 		serverPort: registry.port,

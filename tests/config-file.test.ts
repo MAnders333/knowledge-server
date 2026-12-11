@@ -636,3 +636,88 @@ describe("config path and server address resolution", () => {
 		).toBeUndefined();
 	});
 });
+
+describe("loadConfigFile — exclude", () => {
+	let tempDir: string;
+	let configPath: string;
+
+	beforeEach(() => {
+		tempDir = mkdtempSync(join(tmpdir(), "ks-exclude-config-test-"));
+		configPath = join(tempDir, "config.jsonc");
+	});
+
+	afterEach(() => {
+		rmSync(tempDir, { recursive: true, force: true });
+	});
+
+	const withExclude = (exclude: unknown) => {
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				stores: [{ id: "main", kind: "sqlite", writable: true }],
+				exclude,
+			}),
+		);
+		return loadConfigFile(configPath);
+	};
+
+	it("defaults to no excluded directories", () => {
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				stores: [{ id: "main", kind: "sqlite", writable: true }],
+			}),
+		);
+		expect(loadConfigFile(configPath)?.exclude).toEqual([]);
+	});
+
+	it("keeps absolute paths and expands ~ to the home directory", () => {
+		const config = withExclude(["/srv/private", "~/work/1on1"]);
+		expect(config?.exclude).toEqual(["/srv/private", `${homeDir()}/work/1on1`]);
+	});
+
+	it("accepts an exclude next to projects; exclusion is not checked against domains", () => {
+		writeFileSync(
+			configPath,
+			JSON.stringify({
+				stores: [{ id: "main", kind: "sqlite", writable: true }],
+				domains: [{ id: "work", description: "Work", store: "main" }],
+				projects: [{ path: "/srv/private", default_domain: "work" }],
+				exclude: ["/srv/private"],
+			}),
+		);
+		const config = loadConfigFile(configPath);
+		expect(config?.exclude).toEqual(["/srv/private"]);
+		expect(config?.projects).toHaveLength(1);
+	});
+
+	it("rejects a value that is not an array", () => {
+		expect(() => withExclude("~/private")).toThrow(
+			`config.jsonc "exclude" must be an array`,
+		);
+	});
+
+	it("names the index of a non-string entry", () => {
+		expect(() => withExclude(["/srv/a", 42])).toThrow(
+			"config.jsonc exclude[1] must be a string",
+		);
+	});
+
+	it("names the index of an empty entry", () => {
+		expect(() => withExclude(["/srv/a", ""])).toThrow(
+			"config.jsonc exclude[1] must be a non-empty path",
+		);
+	});
+
+	it("rejects a whitespace-only entry", () => {
+		expect(() => withExclude(["   "])).toThrow(
+			"config.jsonc exclude[0] must be a non-empty path",
+		);
+	});
+
+	it("rejects a relative path, which would never match a session directory", () => {
+		expect(() => withExclude(["work/private"])).toThrow(
+			"config.jsonc exclude[0] must be an absolute path or start with ~",
+		);
+	});
+});

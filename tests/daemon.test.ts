@@ -14,8 +14,10 @@ import { join } from "node:path";
 import { PendingEpisodesReader } from "../src/consolidation/readers/pending";
 import { EpisodeUploader } from "../src/daemon/uploader";
 import { DaemonDB } from "../src/db/daemon/index";
+import { PENDING_EPISODE_MAX_ATTEMPTS } from "../src/db/interface";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import type { IEpisodeReader, PendingEpisode } from "../src/types";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -499,7 +501,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		const candidates = reader.getCandidateSessions(0);
@@ -513,7 +515,7 @@ describe("PendingEpisodesReader", () => {
 	});
 
 	it("source name is 'pending'", () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		expect(reader.source).toBe("pending");
 	});
 
@@ -531,7 +533,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		// Mark as already processed — must include source for the match
@@ -566,7 +568,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		// Processed range is for a different source — should not suppress opencode episode
@@ -608,7 +610,7 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 
 		await reader.afterConsolidated({
@@ -629,13 +631,13 @@ describe("PendingEpisodesReader", () => {
 	});
 
 	it("countNewSessions returns 1 (conservative) before prepare() is called", () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		// prepare() not called — should signal "there may be pending episodes"
 		expect(reader.countNewSessions(0)).toBe(1);
 	});
 
 	it("countNewSessions returns 0 after prepare() when table is empty", async () => {
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0); // table is empty
 		// After prepare(), genuinely empty result must return 0, not 1
 		expect(reader.countNewSessions(0)).toBe(0);
@@ -662,10 +664,128 @@ describe("PendingEpisodesReader", () => {
 			}),
 		);
 
-		const reader = new PendingEpisodesReader(db);
+		const reader = new PendingEpisodesReader(db, noExclusion);
 		await reader.prepare(0);
 		expect(reader.countNewSessions(0)).toBe(2);
 		// Filtered by cursor
 		expect(reader.countNewSessions(now)).toBe(1);
+	});
+});
+
+describe("PendingEpisodesReader — directory exclusion", () => {
+	it("deletes staged rows from an excluded directory and never consolidates them", async () => {
+		const now = Date.now();
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-private",
+				sessionId: "s-private",
+				directory: "/home/alice/private/1on1",
+				maxMessageTime: now,
+			}),
+		);
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-work",
+				sessionId: "s-work",
+				directory: "/home/alice/work/project",
+				maxMessageTime: now + 1,
+			}),
+		);
+
+		const reader = new PendingEpisodesReader(
+			db,
+			directoryExclusion(["/home/alice/private"]),
+		);
+		await reader.prepare(0);
+
+		expect(reader.getCandidateSessions(0).map((s) => s.id)).toEqual(["s-work"]);
+		const episodes = reader.getNewEpisodes(["s-private", "s-work"], new Map());
+		expect(episodes.map((e) => e.sessionId)).toEqual(["s-work"]);
+		// The excluded row is gone from the staging table, not merely skipped.
+		expect((await db.getPendingEpisodes(0)).map((r) => r.id)).toEqual([
+			"ep-work",
+		]);
+	});
+
+	it("keeps a row whose directory only shares a name prefix with an excluded one", async () => {
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-notes",
+				sessionId: "s-notes",
+				directory: "/home/alice/private-notes",
+			}),
+		);
+
+		const reader = new PendingEpisodesReader(
+			db,
+			directoryExclusion(["/home/alice/private"]),
+		);
+		await reader.prepare(0);
+
+		expect(reader.getCandidateSessions(0).map((s) => s.id)).toEqual([
+			"s-notes",
+		]);
+	});
+});
+
+describe("PendingEpisodesReader — exclusion sweep", () => {
+	const PRIVATE = "/home/alice/private";
+
+	it("drops a dead-lettered staged row from an excluded directory", async () => {
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-dead",
+				sessionId: "s-dead",
+				directory: `${PRIVATE}/1on1`,
+			}),
+		);
+		for (let i = 0; i < PENDING_EPISODE_MAX_ATTEMPTS; i++) {
+			await db.recordPendingEpisodeFailures(["ep-dead"], "boom");
+		}
+		// Dead-lettered rows are hidden from the paged read, so only the sweep can remove them.
+		expect(await db.countDeadLetteredEpisodes()).toBe(1);
+
+		const reader = new PendingEpisodesReader(db, directoryExclusion([PRIVATE]));
+		await reader.prepare(0);
+
+		expect(await db.countDeadLetteredEpisodes()).toBe(0);
+		expect(await db.stagedDirectories()).toEqual([]);
+	});
+
+	it("drops excluded rows that sit beyond a full first page of healthy rows", async () => {
+		const now = Date.now();
+		// More healthy rows than one page (2000), so the excluded rows are past the first page.
+		for (let i = 0; i < 2000; i++) {
+			await db.insertPendingEpisode(
+				makePendingEpisode({
+					id: `ep-work-${i}`,
+					sessionId: `s-work-${i}`,
+					startMessageId: `m${i}`,
+					endMessageId: `m${i}`,
+					directory: "/home/alice/work/project",
+					maxMessageTime: now + i,
+				}),
+			);
+		}
+		for (let i = 0; i < 3; i++) {
+			await db.insertPendingEpisode(
+				makePendingEpisode({
+					id: `ep-private-${i}`,
+					sessionId: `s-private-${i}`,
+					startMessageId: `p${i}`,
+					endMessageId: `p${i}`,
+					directory: `${PRIVATE}/1on1`,
+					maxMessageTime: now + 5000 + i,
+				}),
+			);
+		}
+
+		const reader = new PendingEpisodesReader(db, directoryExclusion([PRIVATE]));
+		await reader.prepare(0);
+
+		const candidates = reader.getCandidateSessions(0, 5000);
+		expect(candidates).toHaveLength(2000);
+		expect(candidates.some((c) => c.id.startsWith("s-private"))).toBe(false);
+		expect(await db.getPendingEpisodes(0, 5000)).toHaveLength(2000);
 	});
 });

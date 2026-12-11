@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -19,6 +19,7 @@ interface Seen {
 	method: string;
 	path: string;
 	authorization: string | null;
+	cwd: string | null;
 }
 let server: Server<undefined>;
 let seen: Seen[];
@@ -39,6 +40,7 @@ beforeEach(() => {
 				method: req.method,
 				path: pathname,
 				authorization: req.headers.get("authorization"),
+				cwd: req.headers.get("x-knowledge-cwd"),
 			});
 			if (pathname === "/health" && !legacyServer) {
 				return Response.json({ status: "ok" });
@@ -193,5 +195,24 @@ describe("MCP proxy reachability probe", () => {
 			"/status",
 			"/activate",
 		]);
+	}, 20_000);
+});
+
+describe("MCP proxy working directory", () => {
+	it("sends the directory the proxy was started in with each activate call", async () => {
+		const client = await connect({});
+		try {
+			await client.callTool({
+				name: "activate",
+				arguments: { cues: "churn analysis" },
+			});
+		} finally {
+			await client.close();
+		}
+
+		// The proxy runs with the temp home as its working directory; the child reports
+		// that directory resolved, so the expected value is resolved the same way.
+		const activate = seen.find((r) => r.path === "/activate");
+		expect(activate?.cwd).toBe(encodeURIComponent(realpathSync(home)));
 	}, 20_000);
 });

@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { config } from "../../config.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type { IEpisodeReader } from "../../types.js";
 import { ClaudeCodeEpisodeReader } from "./claude-code.js";
@@ -96,15 +97,20 @@ function resolveClaudeDbPath(): string | null {
  *
  * The returned array determines which sources the ConsolidationEngine will process.
  * Order matters for log output but not for correctness — sources are independent.
+ *
+ * Each reader drops sessions in excluded directories (config `exclude`) before
+ * it reads their messages, so they are never segmented or uploaded.
  */
-export function createEpisodeReaders(): IEpisodeReader[] {
+export function createEpisodeReaders(
+	isExcluded: DirectoryExclusion,
+): IEpisodeReader[] {
 	const readers: IEpisodeReader[] = [];
 
 	// ── OpenCode ──
 	if (config.opencodeEnabled) {
 		const dbPath = resolveOpenCodeDbPath();
 		if (dbPath) {
-			readers.push(new OpenCodeEpisodeReader(dbPath));
+			readers.push(new OpenCodeEpisodeReader(dbPath, isExcluded));
 			logger.log(`[sources] OpenCode: ${dbPath}`);
 		} else {
 			logger.warn(
@@ -120,7 +126,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.claudeEnabled) {
 		const claudeDir = resolveClaudeDbPath();
 		if (claudeDir) {
-			readers.push(new ClaudeCodeEpisodeReader(claudeDir));
+			readers.push(new ClaudeCodeEpisodeReader(claudeDir, isExcluded));
 			logger.log(`[sources] Claude Code: ${claudeDir}`);
 		} else {
 			logger.warn(
@@ -135,7 +141,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.codexEnabled) {
 		const sessionsDir = resolveCodexSessionsDir();
 		if (existsSync(sessionsDir)) {
-			readers.push(new CodexEpisodeReader(sessionsDir));
+			readers.push(new CodexEpisodeReader(sessionsDir, isExcluded));
 			logger.log(`[sources] Codex: ${sessionsDir}`);
 		} else {
 			const hint = config.codexSessionsDir
@@ -153,7 +159,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.cursorEnabled) {
 		const cursorDbPath = resolveCursorDbPath();
 		if (cursorDbPath) {
-			readers.push(new CursorEpisodeReader(cursorDbPath));
+			readers.push(new CursorEpisodeReader(cursorDbPath, isExcluded));
 			logger.log(`[sources] Cursor: ${cursorDbPath}`);
 		} else {
 			const hint = config.cursorDbPath
@@ -171,7 +177,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.vscodeEnabled) {
 		const vscodeDataDir = resolveVSCodeDataDir();
 		if (vscodeDataDir) {
-			readers.push(new VSCodeEpisodeReader(vscodeDataDir));
+			readers.push(new VSCodeEpisodeReader(vscodeDataDir, isExcluded));
 			logger.log(`[sources] VSCode: ${vscodeDataDir}`);
 		} else {
 			const hint = config.vscodeDataDir
@@ -188,7 +194,9 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	// ── Local Files ──
 	if (config.localFilesEnabled) {
 		if (existsSync(config.localFilesDir)) {
-			readers.push(new LocalFilesEpisodeReader(config.localFilesDir));
+			readers.push(
+				new LocalFilesEpisodeReader(config.localFilesDir, isExcluded),
+			);
 			logger.log(`[sources] Local files: ${config.localFilesDir}`);
 		} else {
 			// Not a warning — this is opt-in. The directory simply doesn't exist yet.
@@ -204,7 +212,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.piEnabled) {
 		const piSessionsDirs = resolvePiSessionsDirs();
 		if (piSessionsDirs.length > 0) {
-			readers.push(new PiEpisodeReader(piSessionsDirs));
+			readers.push(new PiEpisodeReader(piSessionsDirs, "pi", isExcluded));
 			logger.log(`[sources] pi: ${piSessionsDirs.join(", ")}`);
 		} else {
 			// Not a warning — pi may simply not be installed on this machine, and
@@ -221,7 +229,7 @@ export function createEpisodeReaders(): IEpisodeReader[] {
 	if (config.ompEnabled) {
 		const ompSessionsDirs = resolveOhMyPiSessionsDirs();
 		if (ompSessionsDirs.length > 0) {
-			readers.push(new OhMyPiEpisodeReader(ompSessionsDirs));
+			readers.push(new OhMyPiEpisodeReader(ompSessionsDirs, isExcluded));
 			logger.log(`[sources] oh-my-pi: ${ompSessionsDirs.join(", ")}`);
 		} else {
 			// Same soft-skip as pi: oh-my-pi may not be installed on this machine.

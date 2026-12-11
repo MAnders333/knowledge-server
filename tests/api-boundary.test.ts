@@ -27,6 +27,7 @@ import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import type { KnowledgeDB } from "../src/db/sqlite/index";
 import { KnowledgeDB as KnowledgeDBImpl } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 import type { KnowledgeEntry } from "../src/types";
 
 const TOKEN = "stable-admin-token-0123456789";
@@ -142,6 +143,7 @@ describe("HTTP API boundary", () => {
 			serverPort: port,
 			bindHost: "127.0.0.1",
 			extraAllowedHosts: options.extraAllowedHosts ?? [],
+			isExcludedDirectory: noExclusion,
 		});
 	}
 

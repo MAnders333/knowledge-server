@@ -84,14 +84,16 @@ let activateBody: ActivateBody = {};
 let lastActivateUrl = "";
 const realFetch = globalThis.fetch;
 
+let lastActivateHeaders: Record<string, string> = {};
 beforeAll(() => {
-	globalThis.fetch = (async (input: string | URL) => {
+	globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
 		const { pathname } = new URL(String(input));
 		if (pathname === "/status") {
 			return Response.json({ knowledge: { active: 0, conflicted: 0 } });
 		}
 		if (pathname === "/activate") {
 			lastActivateUrl = String(input);
+			lastActivateHeaders = (init?.headers ?? {}) as Record<string, string>;
 			return Response.json(activateBody);
 		}
 		return new Response("not found", { status: 404 });
@@ -383,4 +385,59 @@ it("sends identical activation queries from every plugin", async () => {
 		urls.push(lastActivateUrl);
 	}
 	expect(new Set(urls).size).toBe(1);
+});
+
+describe("activation sends the working directory (x-knowledge-cwd)", () => {
+	const DIR = "/work/app 1 (ü)";
+	const EXPECTED = encodeURIComponent(DIR);
+
+	/** Fires an extension's before_agent_start handler with the given agent context. */
+	async function promptWith(
+		extension: { default: (pi: unknown) => void },
+		ctx: object,
+	): Promise<void> {
+		const handlers = new Map<string, (...args: unknown[]) => unknown>();
+		extension.default({
+			on: (event: string, handler: (...args: unknown[]) => unknown) => {
+				handlers.set(event, handler);
+			},
+		});
+		await handlers.get("before_agent_start")?.({ prompt: PROMPT }, ctx);
+	}
+
+	it("knowledge.ts sends the OpenCode project directory", async () => {
+		activateBody = { entries: [] };
+		const hooks = await knowledgeModule.KnowledgePlugin({
+			client: silentClient,
+			directory: DIR,
+		});
+		await hooks["chat.message"](
+			{ sessionID: "s1" },
+			{
+				message: { sessionID: "s1", id: "m1" },
+				parts: [{ type: "text", text: PROMPT }],
+			},
+		);
+		expect(lastActivateHeaders["x-knowledge-cwd"]).toBe(EXPECTED);
+	});
+
+	it("pi-knowledge.ts sends the directory from the agent context", async () => {
+		activateBody = { entries: [] };
+		await promptWith(piModule, { cwd: DIR });
+		expect(lastActivateHeaders["x-knowledge-cwd"]).toBe(EXPECTED);
+	});
+
+	it("omp-knowledge.ts sends the directory from the agent context", async () => {
+		activateBody = { entries: [] };
+		await promptWith(ompModule, { cwd: DIR });
+		expect(lastActivateHeaders["x-knowledge-cwd"]).toBe(EXPECTED);
+	});
+
+	it("omp-knowledge.ts falls back to the process directory when the context has none", async () => {
+		activateBody = { entries: [] };
+		await promptWith(ompModule, {});
+		expect(lastActivateHeaders["x-knowledge-cwd"]).toBe(
+			encodeURIComponent(process.cwd()),
+		);
+	});
 });

@@ -31,6 +31,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalFilesEpisodeReader } from "../src/daemon/readers/local-files";
 import { MAX_TOKENS_PER_EPISODE } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion } from "../src/excluded-directories";
 import * as loggerModule from "../src/logger";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -85,7 +87,7 @@ beforeEach(() => {
 	tmpDir = mkdtempSync(join(tmpdir(), "ks-localfiles-test-"));
 	knowledgeDir = join(tmpDir, "knowledge");
 	mkdirSync(knowledgeDir);
-	reader = new LocalFilesEpisodeReader(knowledgeDir);
+	reader = new LocalFilesEpisodeReader(knowledgeDir, noExclusion);
 });
 
 afterEach(() => {
@@ -99,6 +101,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 	it("getCandidateSessions returns [] when dir does not exist", () => {
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		const result = absentReader.getCandidateSessions(0);
 		expect(result).toEqual([]);
@@ -108,6 +111,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 	it("countNewSessions returns 0 when dir does not exist", () => {
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		expect(absentReader.countNewSessions(0)).toBe(0);
 		absentReader.close();
@@ -118,6 +122,7 @@ describe("LocalFilesEpisodeReader — directory absent", () => {
 		// getNewEpisodes([]) is the natural call-site behaviour for an absent directory.
 		const absentReader = new LocalFilesEpisodeReader(
 			join(tmpDir, "does-not-exist"),
+			noExclusion,
 		);
 		const candidates = absentReader.getCandidateSessions(0);
 		expect(candidates).toEqual([]); // sanity check
@@ -438,5 +443,36 @@ describe("LocalFilesEpisodeReader — large file warning", () => {
 describe("LocalFilesEpisodeReader.close", () => {
 	it("does not throw", () => {
 		expect(() => reader.close()).not.toThrow();
+	});
+});
+
+describe("LocalFilesEpisodeReader — directory exclusion", () => {
+	it("yields no candidates, counts or episodes when its directory is excluded", () => {
+		const filePath = writeFile(
+			"1on1.md",
+			"# 1:1 with a colleague\nNotes.",
+			BASE,
+		);
+		const excluded = new LocalFilesEpisodeReader(
+			knowledgeDir,
+			directoryExclusion([knowledgeDir]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		expect(excluded.countNewSessions(0)).toBe(0);
+		// Files requested by path are not read either.
+		expect(excluded.getNewEpisodes([filePath], new Map())).toEqual([]);
+		excluded.close();
+	});
+
+	it("reads files normally when only a sibling directory is excluded", () => {
+		writeFile("note.md", "# Note\nBody.", BASE);
+		const sibling = new LocalFilesEpisodeReader(
+			knowledgeDir,
+			directoryExclusion([`${knowledgeDir}-private`]),
+		);
+
+		expect(sibling.getCandidateSessions(0)).toHaveLength(1);
+		sibling.close();
 	});
 });

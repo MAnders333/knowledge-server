@@ -38,6 +38,7 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ beforeEach(() => {
 	tmpDir = mkdtempSync(join(tmpdir(), "codex-test-"));
 	sessionsDir = join(tmpDir, "sessions");
 	mkdirSync(sessionsDir, { recursive: true });
-	reader = new CodexEpisodeReader(sessionsDir);
+	reader = new CodexEpisodeReader(sessionsDir, noExclusion);
 });
 
 afterEach(() => {
@@ -852,7 +853,7 @@ describe("resolveCodexSessionsDir", () => {
 		try {
 			// The function reads config.codexSessionsDir which is already baked in at
 			// import time — test by constructing a reader with the explicit dir instead.
-			const r = new CodexEpisodeReader(fakeDir);
+			const r = new CodexEpisodeReader(fakeDir, noExclusion);
 			// @ts-ignore: access private for test
 			// eslint-disable-next-line @typescript-eslint/dot-notation
 			expect(r.sessionsDir).toBe(fakeDir);
@@ -1235,5 +1236,69 @@ describe("CodexEpisodeReader — ARC-07 poison pills", () => {
 		const episodes = reader.getNewEpisodes([SESSION_UUID_2], new Map());
 		expect(episodes).toHaveLength(1);
 		expect(takeSkipCount(CX_SOURCE)).toBeGreaterThan(0);
+	});
+});
+
+describe("CodexEpisodeReader — directory exclusion", () => {
+	const PRIVATE = "/home/user/private";
+
+	/** A turn_context record naming the working directory of one turn. */
+	function turnContextLine(timestamp: string, cwd: string): string {
+		return JSON.stringify({
+			timestamp,
+			type: "turn_context",
+			payload: { cwd },
+		});
+	}
+
+	it("skips a session whose session_meta cwd is excluded, for candidates and episodes", () => {
+		writeRollout(SESSION_UUID, [
+			metaRecord({
+				timestamp: ts(BASE_TS),
+				id: SESSION_UUID,
+				cwd: `${PRIVATE}/1on1`,
+			}),
+			...turnLines(0, FULL),
+		]);
+		const excluded = new CodexEpisodeReader(
+			sessionsDir,
+			directoryExclusion([PRIVATE]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		expect(excluded.getNewEpisodes([SESSION_UUID], new Map())).toEqual([]);
+		excluded.close();
+	});
+
+	it("skips a session that moved into an excluded directory after starting elsewhere", () => {
+		writeRollout(SESSION_UUID, [
+			metaRecord({ timestamp: ts(BASE_TS), id: SESSION_UUID, cwd: CWD }),
+			...turnLines(0, FULL),
+			turnContextLine(ts(BASE_TS, 99_000), `${PRIVATE}/1on1`),
+		]);
+		const excluded = new CodexEpisodeReader(
+			sessionsDir,
+			directoryExclusion([PRIVATE]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		excluded.close();
+	});
+
+	it("keeps a session whose directories all lie outside the excluded one", () => {
+		writeRollout(SESSION_UUID, [
+			metaRecord({ timestamp: ts(BASE_TS), id: SESSION_UUID, cwd: CWD }),
+			...turnLines(0, FULL),
+			turnContextLine(ts(BASE_TS, 99_000), CWD),
+		]);
+		const kept = new CodexEpisodeReader(
+			sessionsDir,
+			directoryExclusion([PRIVATE]),
+		);
+
+		expect(kept.getCandidateSessions(0).map((c) => c.id)).toEqual([
+			SESSION_UUID,
+		]);
+		kept.close();
 	});
 });

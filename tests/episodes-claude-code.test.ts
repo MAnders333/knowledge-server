@@ -25,6 +25,8 @@ import {
 	SESSION_IDLE_FLUSH_MS,
 	takeSkipCount,
 } from "../src/daemon/readers/shared";
+import { noExclusion } from "../src/excluded-directories";
+import { directoryExclusion } from "../src/excluded-directories";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -96,7 +98,7 @@ beforeEach(() => {
 	projectPath = join(claudeDir, "projects", PROJECT_DIR);
 	mkdirSync(projectPath, { recursive: true });
 	sessionFilePath = join(projectPath, `${SESSION_UUID}.jsonl`);
-	reader = new ClaudeCodeEpisodeReader(claudeDir);
+	reader = new ClaudeCodeEpisodeReader(claudeDir, noExclusion);
 });
 
 afterEach(() => {
@@ -960,6 +962,77 @@ describe("ClaudeCodeEpisodeReader — edge cases", () => {
 		const candidates = reader.getCandidateSessions(BASE - 1);
 		expect(candidates).toHaveLength(1);
 		expect(candidates[0].id).toBe(SESSION_UUID);
+	});
+});
+
+describe("ClaudeCodeEpisodeReader — directory exclusion", () => {
+	/** Four messages, each recorded with the given working directory. */
+	const fourMessages = (cwds: [string, string, string, string]): string[] =>
+		cwds.map((cwd, i) =>
+			msgRecord({
+				uuid: `m${i + 1}`,
+				role: i % 2 === 0 ? "user" : "assistant",
+				timestamp: ts(BASE, i * 1000),
+				content: `message ${i + 1}`,
+				cwd,
+			}),
+		);
+
+	it("skips a session whose working directory is excluded, for candidates and episodes", () => {
+		writeSession(
+			fourMessages([
+				"/home/user/private/notes",
+				"/home/user/private/notes",
+				"/home/user/private/notes",
+				"/home/user/private/notes",
+			]),
+		);
+		const excluded = new ClaudeCodeEpisodeReader(
+			claudeDir,
+			directoryExclusion(["/home/user/private"]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		// Episodes requested by id are not read either: the session is never parsed into one.
+		expect(excluded.getNewEpisodes([SESSION_UUID], new Map())).toEqual([]);
+	});
+
+	it("excludes a session that ran in an excluded directory and then moved out of it", () => {
+		writeSession(
+			fourMessages([
+				"/home/user/private/notes",
+				"/home/user/private/notes",
+				"/home/user/project",
+				"/home/user/project",
+			]),
+		);
+		const excluded = new ClaudeCodeEpisodeReader(
+			claudeDir,
+			directoryExclusion(["/home/user/private"]),
+		);
+
+		expect(excluded.getCandidateSessions(0)).toEqual([]);
+		expect(excluded.getNewEpisodes([SESSION_UUID], new Map())).toEqual([]);
+	});
+
+	it("keeps a session in a directory that only shares a name prefix with an excluded one", () => {
+		writeSession(
+			fourMessages([
+				"/home/user/private-notes",
+				"/home/user/private-notes",
+				"/home/user/private-notes",
+				"/home/user/private-notes",
+			]),
+		);
+		const excluded = new ClaudeCodeEpisodeReader(
+			claudeDir,
+			directoryExclusion(["/home/user/private"]),
+		);
+
+		expect(excluded.getCandidateSessions(0).map((s) => s.id)).toEqual([
+			SESSION_UUID,
+		]);
+		expect(excluded.getNewEpisodes([SESSION_UUID], new Map())).toHaveLength(1);
 	});
 });
 

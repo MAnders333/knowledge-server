@@ -33,6 +33,7 @@ import type { IKnowledgeStore } from "../src/db/interface";
 import { PostgresKnowledgeDB } from "../src/db/postgres/index";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 import { logger } from "../src/logger";
 import type { KnowledgeEntry, PendingEpisode } from "../src/types";
 
@@ -175,7 +176,7 @@ function defineMergeTargetDeletedSuite(
 				store,
 				state,
 				activation,
-				[new PendingEpisodesReader(state)],
+				[new PendingEpisodesReader(state, noExclusion)],
 				null,
 			);
 			await engine.consolidate();

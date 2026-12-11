@@ -8,6 +8,7 @@ import { createApp } from "../src/api/server";
 import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import type { IKnowledgeStore } from "../src/db/interface";
 import { ServerStateDB } from "../src/db/state/index";
+import { noExclusion } from "../src/excluded-directories";
 import type { ActivationResult, KnowledgeEntry } from "../src/types";
 import { makeEntry } from "./fixtures";
 
@@ -170,6 +171,7 @@ describe("abandoned requests are not recorded as injections", () => {
 			readDbs: [],
 			writableDbs: [],
 			serverPort: 8080,
+			isExcludedDirectory: noExclusion,
 		});
 		return { app, commitInjections, activate };
 	}

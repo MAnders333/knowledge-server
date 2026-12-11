@@ -441,6 +441,24 @@ export class PostgresServerStateDB implements IServerStateDB {
 		});
 	}
 
+	async stagedDirectories(): Promise<string[]> {
+		await this.initialize();
+		const rows = await this
+			.sql`SELECT DISTINCT directory FROM pending_episodes`;
+		return rows.map((r) => r.directory as string);
+	}
+
+	async deletePendingEpisodesInDirectories(
+		directories: string[],
+	): Promise<void> {
+		if (directories.length === 0) return;
+		await this.initialize();
+		await this.sql.begin(async (sql: TxSql) => {
+			await sql`DELETE FROM pending_episode_attempts WHERE id IN (SELECT id FROM pending_episodes WHERE directory = ANY(${this.sql.array(directories)}))`;
+			await sql`DELETE FROM pending_episodes WHERE directory = ANY(${this.sql.array(directories)})`;
+		});
+	}
+
 	async recordPendingEpisodeFailures(
 		ids: string[],
 		error: string,

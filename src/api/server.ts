@@ -25,6 +25,7 @@ import type { ConsolidationEngine } from "../consolidation/consolidate.js";
 import { type DaemonStatus, readDaemonStatus } from "../daemon/status.js";
 import type { IKnowledgeStore } from "../db/index.js";
 import type { IServerStateDB } from "../db/interface.js";
+import type { DirectoryExclusion } from "../excluded-directories.js";
 import { componentHealth, evaluateHealth } from "../health.js";
 import { logger } from "../logger.js";
 import { activateInputSchema } from "../mcp/index.js";
@@ -41,6 +42,9 @@ import { withTimeout } from "../utils.js";
 import { AuthFailureThrottle } from "./auth-throttle.js";
 import { buildHostAllowlist } from "./host-allowlist.js";
 import { MAX_BODY_BYTES, boundCues, capText } from "./input-limits.js";
+
+/** Header carrying the client's working directory, percent-encoded with encodeURIComponent. */
+const CWD_HEADER = "x-knowledge-cwd";
 
 /** Process context /status needs beyond the stores: the data dir and the daemon setting. */
 export interface StatusRuntime {
@@ -125,7 +129,7 @@ async function readJsonObject(
 	return body as Record<string, unknown>;
 }
 
-/** Options for createApp. Only the first five fields are required; the rest default as documented. */
+/** Options for createApp. Only the first six fields are required; the rest default as documented. */
 export interface CreateAppOptions {
 	/** Primary writable store. Default for `readDbs` and `writableDbs`; the store /entries reads from. */
 	db: IKnowledgeStore;
@@ -133,6 +137,11 @@ export interface CreateAppOptions {
 	activation: ActivationEngine;
 	consolidation: ConsolidationEngine;
 	adminToken: string;
+	/**
+	 * Whether a working directory is excluded by config.jsonc `exclude`. Excluded requests get no
+	 * activation: the query is neither embedded, logged nor recorded. Required: there is no default.
+	 */
+	isExcludedDirectory: DirectoryExclusion;
 	/** Whether adminToken was explicitly configured (vs randomly generated for local use). Default false. */
 	adminTokenIsStable?: boolean;
 	/** Store IDs that failed to connect at startup and are currently unavailable. Default: none. */
@@ -177,6 +186,7 @@ export function createApp(options: CreateAppOptions): Hono {
 		activation,
 		consolidation,
 		adminToken,
+		isExcludedDirectory,
 		adminTokenIsStable = false,
 		unavailableStoreIds = new Set(),
 		readDbs = [db],
@@ -294,6 +304,21 @@ export function createApp(options: CreateAppOptions): Hono {
 		]),
 	);
 
+	/**
+	 * True when a request's working directory is excluded. No header means no known directory,
+	 * so the request is not excluded. A header that cannot be decoded is excluded: fail closed.
+	 */
+	const isExcludedRequestCwd = (raw: string | undefined): boolean => {
+		if (raw === undefined || raw === "") return false;
+		let cwd: string;
+		try {
+			cwd = decodeURIComponent(raw);
+		} catch {
+			return true;
+		}
+		return isExcludedDirectory(cwd);
+	};
+
 	// -- /mcp streamable-http transport --
 	//
 	// Stateless: every request gets a fresh McpServer and transport. The SDK
@@ -303,7 +328,7 @@ export function createApp(options: CreateAppOptions): Hono {
 	// With a stable admin token (KNOWLEDGE_ADMIN_TOKEN) clients send
 	// `Authorization: Bearer <token>`, as for every other route except /health.
 	// For local use: no token required (server binds to 127.0.0.1 only).
-	const createMcpServer = (): McpServer => {
+	const createMcpServer = (cwdExcluded: boolean): McpServer => {
 		const mcpServer = new McpServer({
 			name: "knowledge-server",
 			version: pkg.version,
@@ -317,6 +342,17 @@ export function createApp(options: CreateAppOptions): Hono {
 				inputSchema: activateInputSchema,
 			},
 			async ({ cues, limit, threshold }) => {
+				// An excluded caller gets no activation: the cue is neither embedded nor logged.
+				if (cwdExcluded) {
+					return {
+						content: [
+							{
+								type: "text" as const,
+								text: "No relevant knowledge found for these cues.",
+							},
+						],
+					};
+				}
 				try {
 					const started = performance.now();
 					const result = await activation.activate(capText(cues), {
@@ -396,7 +432,9 @@ export function createApp(options: CreateAppOptions): Hono {
 			enableDnsRebindingProtection: true,
 			allowedHosts: mcpHostHeaders,
 		});
-		const mcpServer = createMcpServer();
+		const mcpServer = createMcpServer(
+			isExcludedRequestCwd(c.req.header(CWD_HEADER)),
+		);
 		await mcpServer.connect(transport);
 		const response = await transport.handleRequest(c.req.raw);
 		// The SDK streams JSON-RPC responses; release the server once they are sent.
@@ -580,6 +618,10 @@ export function createApp(options: CreateAppOptions): Hono {
 			return c.json({ error: "Missing query parameter 'q'" }, 400);
 		}
 		const queries = boundCues(rawQueries);
+		// An excluded caller gets no activation: the query is neither embedded, logged nor recorded.
+		if (isExcludedRequestCwd(c.req.header(CWD_HEADER))) {
+			return c.json({ entries: [], query: "", totalActive: 0, context: "" });
+		}
 
 		// Optional overrides — callers (plugin, MCP) can tune per their needs.
 		// Defaults come from config so the server admin controls the baseline.
@@ -1290,6 +1332,7 @@ export function createApp(options: CreateAppOptions): Hono {
 			const started = performance.now();
 			let prompt: string;
 			let sessionIdBody: unknown;
+			let cwdBody: unknown;
 			try {
 				const body = (await c.req.json()) as Record<string, unknown>;
 				if (typeof body.prompt !== "string" || !body.prompt.trim()) {
@@ -1297,10 +1340,15 @@ export function createApp(options: CreateAppOptions): Hono {
 				}
 				prompt = body.prompt;
 				sessionIdBody = body.session_id;
+				cwdBody = body.cwd;
 			} catch {
 				return c.json({});
 			}
 
+			// A prompt from an excluded directory gets no activation: nothing is embedded or logged.
+			if (typeof cwdBody === "string" && isExcludedDirectory(cwdBody)) {
+				return c.json({});
+			}
 			try {
 				// Split prompt into per-line cues + full prompt holistic cue,
 				// matching the same multi-cue strategy used by the OpenCode plugin.

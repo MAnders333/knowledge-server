@@ -7,8 +7,8 @@ import {
 	statSync,
 } from "node:fs";
 import { basename, extname, join } from "node:path";
-import { config } from "../../config.js";
 import { approxTokens } from "../../domain/tokens.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import { logger } from "../../logger.js";
 import type { Episode, IEpisodeReader, ProcessedRange } from "../../types.js";
 import { MAX_TOKENS_PER_EPISODE, recordSkip } from "./shared.js";
@@ -43,9 +43,12 @@ export class LocalFilesEpisodeReader implements IEpisodeReader {
 	readonly source = "local-files";
 
 	private readonly dir: string;
+	/** Every file in this reader shares the directory, so one decision covers all of them. */
+	private readonly dirExcluded: boolean;
 
-	constructor(dir?: string) {
-		this.dir = dir ?? config.localFilesDir;
+	constructor(dir: string, isExcluded: DirectoryExclusion) {
+		this.dir = dir;
+		this.dirExcluded = isExcluded(this.dir);
 	}
 
 	// ── IEpisodeReader implementation ─────────────────────────────────────────
@@ -93,7 +96,7 @@ export class LocalFilesEpisodeReader implements IEpisodeReader {
 		candidateSessionIds: string[],
 		processedRanges: Map<string, ProcessedRange[]>,
 	): Episode[] {
-		if (candidateSessionIds.length === 0) return [];
+		if (candidateSessionIds.length === 0 || this.dirExcluded) return [];
 
 		const episodes: Episode[] = [];
 
@@ -172,6 +175,7 @@ export class LocalFilesEpisodeReader implements IEpisodeReader {
 	 * Returns an empty array if the directory does not exist.
 	 */
 	private scanMarkdownFiles(): Array<{ path: string; mtimeMs: number }> {
+		if (this.dirExcluded) return [];
 		let entries: Dirent<string>[];
 		try {
 			entries = readdirSync(this.dir, {

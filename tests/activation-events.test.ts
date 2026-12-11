@@ -13,6 +13,7 @@ import type { ConsolidationEngine } from "../src/consolidation/consolidate";
 import type { IKnowledgeStore } from "../src/db/interface";
 import { ServerStateDB } from "../src/db/state/index";
 import { SERVER_LOCAL_SCHEMA_VERSION } from "../src/db/state/schema";
+import { noExclusion } from "../src/excluded-directories";
 import { logger } from "../src/logger";
 import type { ActivationEventRow, ActivationResult } from "../src/types";
 import { makeEntry } from "./fixtures";
@@ -352,6 +353,7 @@ describe("HTTP activation writes telemetry without prompt text", () => {
 			writableDbs: [],
 			serverPort: 8080,
 			activationEvents: recorder,
+			isExcludedDirectory: noExclusion,
 		});
 	}
 

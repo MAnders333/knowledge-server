@@ -68,7 +68,10 @@ export async function runProcessInbox(args: string[]): Promise<void> {
 	const daemonDb = new DaemonDB();
 	const userId = currentUserId();
 
-	const reader = new LocalFilesEpisodeReader(inboxDir);
+	const reader = new LocalFilesEpisodeReader(
+		inboxDir,
+		registry.isExcludedDirectory,
+	);
 	const uploader = new EpisodeUploader(
 		[reader],
 		serverStateDb,
@@ -104,7 +107,7 @@ export async function runProcessInbox(args: string[]): Promise<void> {
 		db,
 		serverStateDb,
 		activation,
-		[new PendingEpisodesReader(serverStateDb)],
+		[new PendingEpisodesReader(serverStateDb, registry.isExcludedDirectory)],
 		registry.domainRouter,
 		{
 			lockPath: consolidationLockPath(resolveDataDir()),

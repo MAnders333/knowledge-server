@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import type { Statement } from "bun:sqlite";
 import { config } from "../../config.js";
 import { stripInjectedKnowledge } from "../../domain/untrusted.js";
+import type { DirectoryExclusion } from "../../excluded-directories.js";
 import type {
 	Episode,
 	EpisodeMessage,
@@ -103,13 +104,15 @@ export class OpenCodeEpisodeReader implements IEpisodeReader {
 	readonly source = "opencode";
 	private _db: Database | null = null;
 	private readonly dbPath: string;
+	private readonly isExcluded: DirectoryExclusion;
 
 	// Cached prepared statements — compiled once, reused across all getMessagesInRange calls.
 	private _textPartsStmt: Statement | null = null;
 	private _toolPartsStmt: Statement | null = null;
 
-	constructor(dbPath?: string) {
-		this.dbPath = dbPath ?? config.opencodeDbPath;
+	constructor(dbPath: string, isExcluded: DirectoryExclusion) {
+		this.dbPath = dbPath;
+		this.isExcluded = isExcluded;
 	}
 
 	/**
@@ -178,22 +181,27 @@ export class OpenCodeEpisodeReader implements IEpisodeReader {
 		afterMessageTimeCreated: number,
 		limit: number = config.consolidation.maxSessionsPerRun,
 	): Array<{ id: string; maxMessageTime: number }> {
+		// No SQL LIMIT: the limit must apply after excluded sessions are dropped,
+		// or excluded sessions would fill the batch and leave it short.
 		const rows = this.db
 			.prepare(
-				`SELECT m.session_id as id, MAX(m.time_created) as max_message_time
+				`SELECT m.session_id as id, s.directory, MAX(m.time_created) as max_message_time
          FROM message m
          JOIN session s ON s.id = m.session_id
          WHERE m.time_created > ?
            AND s.parent_id IS NULL
-         GROUP BY m.session_id
-         ORDER BY max_message_time ASC
-         LIMIT ?`,
+         GROUP BY m.session_id, s.directory
+         ORDER BY max_message_time ASC`,
 			)
-			.all(afterMessageTimeCreated, limit) as Array<{
+			.all(afterMessageTimeCreated) as Array<{
 			id: string;
+			directory: string;
 			max_message_time: number;
 		}>;
-		return rows.map((r) => ({ id: r.id, maxMessageTime: r.max_message_time }));
+		return rows
+			.filter((r) => !this.isExcluded(r.directory))
+			.slice(0, limit)
+			.map((r) => ({ id: r.id, maxMessageTime: r.max_message_time }));
 	}
 
 	/**
@@ -253,6 +261,7 @@ export class OpenCodeEpisodeReader implements IEpisodeReader {
 		const episodes: Episode[] = [];
 
 		for (const session of sessions) {
+			if (this.isExcluded(session.directory)) continue;
 			try {
 				episodes.push(
 					...this.segmentSession(

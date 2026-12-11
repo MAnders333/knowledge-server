@@ -434,7 +434,11 @@ export const KnowledgePlugin: Plugin = async (ctx) => {
 				const response = await fetch(
 					`${KNOWLEDGE_SERVER_URL}/activate?${params.toString()}`,
 					{
-						headers: { "x-knowledge-client": "opencode", ...AUTH_HEADERS },
+						headers: {
+							"x-knowledge-client": "opencode",
+							"x-knowledge-cwd": encodeURIComponent(ctx.directory),
+							...AUTH_HEADERS,
+						},
 						signal: AbortSignal.timeout(5000),
 					},
 				);

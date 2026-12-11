@@ -38,6 +38,7 @@ import type { IKnowledgeStore } from "../src/db/interface";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
 import { DomainRouter } from "../src/domain/domain-router";
+import { noExclusion } from "../src/excluded-directories";
 import { LLM_DEGRADED_FAILING_RUNS, componentHealth } from "../src/health";
 import { logger } from "../src/logger";
 import type { PendingEpisode as PendingRow } from "../src/types";
@@ -114,7 +115,7 @@ beforeEach(() => {
 		db,
 		state,
 		activation,
-		[new PendingEpisodesReader(state)],
+		[new PendingEpisodesReader(state, noExclusion)],
 		null,
 	);
 	// One episode per chunk, so a failing episode cannot take its neighbours down.
@@ -339,7 +340,7 @@ describe("blocked rows at the head of the queue", () => {
 				maxMessageTime: now,
 			}),
 		);
-		const reader = new PendingEpisodesReader(state);
+		const reader = new PendingEpisodesReader(state, noExclusion);
 
 		await reader.prepare(0, (ep) => ep.directory.startsWith("/blocked"));
 
@@ -466,7 +467,7 @@ describe("entries routed to another store", () => {
 				db,
 				state,
 				activation,
-				[new PendingEpisodesReader(state)],
+				[new PendingEpisodesReader(state, noExclusion)],
 				router,
 			);
 			await state.insertPendingEpisode(
@@ -516,7 +517,7 @@ describe("contradiction reply that stays malformed", () => {
 			db,
 			state,
 			activation,
-			[new PendingEpisodesReader(state)],
+			[new PendingEpisodesReader(state, noExclusion)],
 			null,
 		);
 		const now = Date.now();
@@ -738,7 +739,7 @@ describe("unavailable store and the batch window", () => {
 				db,
 				state,
 				activation,
-				[new PendingEpisodesReader(state)],
+				[new PendingEpisodesReader(state, noExclusion)],
 				router,
 			);
 			const now = Date.now();
@@ -816,7 +817,7 @@ describe("episodes blocked after extraction", () => {
 			db,
 			state,
 			activation,
-			[new PendingEpisodesReader(state)],
+			[new PendingEpisodesReader(state, noExclusion)],
 			router,
 		);
 	}
