@@ -304,15 +304,6 @@ export function createApp(options: CreateAppOptions): Hono {
 		]),
 	);
 
-	// -- /mcp streamable-http transport --
-	//
-	// Stateless: every request gets a fresh McpServer and transport. The SDK
-	// refuses to reuse a stateless transport, and a shared server would let
-	// JSON-RPC ids from concurrent clients collide.
-	//
-	// With a stable admin token (KNOWLEDGE_ADMIN_TOKEN) clients send
-	// `Authorization: Bearer <token>`, as for every other route except /health.
-	// For local use: no token required (server binds to 127.0.0.1 only).
 	/**
 	 * True when a request's working directory is excluded. No header means no known directory,
 	 * so the request is not excluded. A header that cannot be decoded is excluded: fail closed.
@@ -328,6 +319,15 @@ export function createApp(options: CreateAppOptions): Hono {
 		return isExcludedDirectory(cwd);
 	};
 
+	// -- /mcp streamable-http transport --
+	//
+	// Stateless: every request gets a fresh McpServer and transport. The SDK
+	// refuses to reuse a stateless transport, and a shared server would let
+	// JSON-RPC ids from concurrent clients collide.
+	//
+	// With a stable admin token (KNOWLEDGE_ADMIN_TOKEN) clients send
+	// `Authorization: Bearer <token>`, as for every other route except /health.
+	// For local use: no token required (server binds to 127.0.0.1 only).
 	const createMcpServer = (cwdExcluded: boolean): McpServer => {
 		const mcpServer = new McpServer({
 			name: "knowledge-server",
