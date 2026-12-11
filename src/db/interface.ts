@@ -61,6 +61,18 @@ export interface IServerStateDB {
 	deletePendingEpisodes(ids: string[]): Promise<void>;
 
 	/**
+	 * Distinct directories of every staged row, dead-lettered rows included. Used to find
+	 * staged episodes whose directory was excluded after they were staged.
+	 */
+	stagedDirectories(): Promise<string[]>;
+
+	/**
+	 * Delete every staged row whose directory is one of `directories`, dead-lettered rows
+	 * included, together with its attempt count.
+	 */
+	deletePendingEpisodesInDirectories(directories: string[]): Promise<void>;
+
+	/**
 	 * Count distinct pending session IDs without loading episode content.
 	 * Efficient O(1)-memory alternative to fetching all rows for counting.
 	 * Dead-lettered rows are excluded.

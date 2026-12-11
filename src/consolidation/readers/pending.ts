@@ -68,6 +68,21 @@ export class PendingEpisodesReader implements IEpisodeReader {
 	}
 
 	/**
+	 * Delete every staged row, dead-lettered ones included, whose directory is excluded.
+	 * Works by directory rather than by the paged read, which skips dead-lettered rows.
+	 */
+	private async dropExcludedStaged(): Promise<void> {
+		const excluded = (await this.db.stagedDirectories()).filter((dir) =>
+			this.isExcluded(dir),
+		);
+		if (excluded.length === 0) return;
+		await this.db.deletePendingEpisodesInDirectories(excluded);
+		logger.log(
+			`[consolidation/pending] Dropped staged episodes from ${excluded.length} excluded director${excluded.length === 1 ? "y" : "ies"}.`,
+		);
+	}
+
+	/**
 	 * Pre-load all pending episodes from the staging table.
 	 * Called by ConsolidationEngine before getCandidateSessions.
 	 */
@@ -79,11 +94,14 @@ export class PendingEpisodesReader implements IEpisodeReader {
 		this._cachedCandidates = [];
 		this._prepared = false;
 
+		// Staged rows from an excluded directory are deleted before any row is read, so an
+		// exclusion added after staging still keeps them out of consolidation.
+		await this.dropExcludedStaged();
+
 		// Blocked rows (their store is unavailable or already attempted) sit at the head
 		// of the queue. Page past them until a healthy row is found, bounded, so a long
 		// outage of one store cannot hide every other store's episodes.
 		const rows: PendingEpisode[] = [];
-		const excludedIds: string[] = [];
 		const seen = new Set<string>();
 		let after = afterMessageTimeCreated;
 		for (let page = 0; page < PREPARE_MAX_PAGES; page++) {
@@ -93,10 +111,8 @@ export class PendingEpisodesReader implements IEpisodeReader {
 				if (seen.has(row.id)) continue;
 				seen.add(row.id);
 				fresh++;
-				if (this.isExcluded(row.directory)) {
-					excludedIds.push(row.id);
-					continue;
-				}
+				// Rows staged since the sweep are dropped here and removed by the next sweep.
+				if (this.isExcluded(row.directory)) continue;
 				if (!isBlocked?.(row)) rows.push(row);
 			}
 			// A short page is the end of the queue. A page with no new rows cannot advance.
@@ -105,15 +121,6 @@ export class PendingEpisodesReader implements IEpisodeReader {
 			// Every row before the page's last one is already seen, so resuming at the
 			// last timestamp (inclusive, de-duplicated by id) skips nothing.
 			after = batch[batch.length - 1].maxMessageTime - 1;
-		}
-
-		// Excluded rows are deleted rather than skipped, so they are never read again
-		// and no longer count as pending.
-		if (excludedIds.length > 0) {
-			await this.db.deletePendingEpisodes(excludedIds);
-			logger.log(
-				`[consolidation/pending] Dropped ${excludedIds.length} staged episode(s) from excluded directories.`,
-			);
 		}
 
 		// Group by session_id, track max_message_time per session.

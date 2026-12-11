@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { PendingEpisodesReader } from "../src/consolidation/readers/pending";
 import { EpisodeUploader } from "../src/daemon/uploader";
 import { DaemonDB } from "../src/db/daemon/index";
+import { PENDING_EPISODE_MAX_ATTEMPTS } from "../src/db/interface";
 import { KnowledgeDB } from "../src/db/sqlite/index";
 import { ServerStateDB } from "../src/db/state/index";
 import { directoryExclusion, noExclusion } from "../src/excluded-directories";
@@ -724,5 +725,67 @@ describe("PendingEpisodesReader — directory exclusion", () => {
 		expect(reader.getCandidateSessions(0).map((s) => s.id)).toEqual([
 			"s-notes",
 		]);
+	});
+});
+
+describe("PendingEpisodesReader — exclusion sweep", () => {
+	const PRIVATE = "/home/alice/private";
+
+	it("drops a dead-lettered staged row from an excluded directory", async () => {
+		await db.insertPendingEpisode(
+			makePendingEpisode({
+				id: "ep-dead",
+				sessionId: "s-dead",
+				directory: `${PRIVATE}/1on1`,
+			}),
+		);
+		for (let i = 0; i < PENDING_EPISODE_MAX_ATTEMPTS; i++) {
+			await db.recordPendingEpisodeFailures(["ep-dead"], "boom");
+		}
+		// Dead-lettered rows are hidden from the paged read, so only the sweep can remove them.
+		expect(await db.countDeadLetteredEpisodes()).toBe(1);
+
+		const reader = new PendingEpisodesReader(db, directoryExclusion([PRIVATE]));
+		await reader.prepare(0);
+
+		expect(await db.countDeadLetteredEpisodes()).toBe(0);
+		expect(await db.stagedDirectories()).toEqual([]);
+	});
+
+	it("drops excluded rows that sit beyond a full first page of healthy rows", async () => {
+		const now = Date.now();
+		// More healthy rows than one page (2000), so the excluded rows are past the first page.
+		for (let i = 0; i < 2000; i++) {
+			await db.insertPendingEpisode(
+				makePendingEpisode({
+					id: `ep-work-${i}`,
+					sessionId: `s-work-${i}`,
+					startMessageId: `m${i}`,
+					endMessageId: `m${i}`,
+					directory: "/home/alice/work/project",
+					maxMessageTime: now + i,
+				}),
+			);
+		}
+		for (let i = 0; i < 3; i++) {
+			await db.insertPendingEpisode(
+				makePendingEpisode({
+					id: `ep-private-${i}`,
+					sessionId: `s-private-${i}`,
+					startMessageId: `p${i}`,
+					endMessageId: `p${i}`,
+					directory: `${PRIVATE}/1on1`,
+					maxMessageTime: now + 5000 + i,
+				}),
+			);
+		}
+
+		const reader = new PendingEpisodesReader(db, directoryExclusion([PRIVATE]));
+		await reader.prepare(0);
+
+		const candidates = reader.getCandidateSessions(0, 5000);
+		expect(candidates).toHaveLength(2000);
+		expect(candidates.some((c) => c.id.startsWith("s-private"))).toBe(false);
+		expect(await db.getPendingEpisodes(0, 5000)).toHaveLength(2000);
 	});
 });
