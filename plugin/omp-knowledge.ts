@@ -435,9 +435,7 @@ export default function knowledgeExtension(pi: ExtensionAPI) {
 				{
 					headers: {
 						"x-knowledge-client": "omp",
-						...(ctx.cwd
-							? { "x-knowledge-cwd": encodeURIComponent(ctx.cwd) }
-							: {}),
+						"x-knowledge-cwd": encodeURIComponent(ctx.cwd ?? process.cwd()),
 						...AUTH_HEADERS,
 					},
 					signal: AbortSignal.timeout(5000),
