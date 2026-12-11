@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.0](https://github.com/MAnders333/knowledge-server/compare/v3.12.0...v3.13.0) (2026-12-11)
+
+
+### Features
+
+* **config:** exclude directories from collection and consolidation ([#127](https://github.com/MAnders333/knowledge-server/issues/127)) ([5ceec3f](https://github.com/MAnders333/knowledge-server/commit/5ceec3f4a1252ddeb4f1a9fd4d1fc28ad1a913e3))
+
 ## [3.12.0](https://github.com/MAnders333/knowledge-server/compare/v3.11.0...v3.12.0) (2026-11-14)
 
 
