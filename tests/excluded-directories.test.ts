@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { directoryExclusion, noExclusion } from "../src/excluded-directories";
 import { homeDir } from "../src/home";
 
@@ -58,5 +61,57 @@ describe("directoryExclusion", () => {
 	it("excludes nothing when there are no prefixes", () => {
 		expect(directoryExclusion([])("/work/private")).toBe(false);
 		expect(noExclusion("/work/private")).toBe(false);
+	});
+});
+
+describe("directoryExclusion — spellings of the same directory", () => {
+	it("excludes through a symlinked entry", () => {
+		const root = mkdtempSync(join(tmpdir(), "ks-exclude-symlink-"));
+		try {
+			const real = join(root, "real", "private");
+			mkdirSync(join(real, "notes"), { recursive: true });
+			mkdirSync(join(root, "real", "public"));
+			symlinkSync(real, join(root, "alias"));
+			const isExcluded = directoryExclusion([join(root, "alias")]);
+
+			expect(isExcluded(join(real, "notes"))).toBe(true);
+			expect(isExcluded(join(root, "real", "public"))).toBe(false);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("excludes a session whose directory is spelled through a symlink", () => {
+		const root = mkdtempSync(join(tmpdir(), "ks-exclude-symlink-"));
+		try {
+			const real = join(root, "real", "private");
+			mkdirSync(join(real, "notes"), { recursive: true });
+			symlinkSync(real, join(root, "alias"));
+			const isExcluded = directoryExclusion([real]);
+
+			expect(isExcluded(join(root, "alias", "notes"))).toBe(true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
+	it("ignores letter case only when case-insensitive matching is on", () => {
+		expect(
+			directoryExclusion(["/Work/Private"], { caseInsensitive: true })(
+				"/work/private/1on1",
+			),
+		).toBe(true);
+		expect(
+			directoryExclusion(["/Work/Private"], { caseInsensitive: false })(
+				"/work/private/1on1",
+			),
+		).toBe(false);
+	});
+
+	it("is case-insensitive by default on darwin only", () => {
+		const excluded = directoryExclusion(["/Work/Private"])(
+			"/work/private/1on1",
+		);
+		expect(excluded).toBe(process.platform === "darwin");
 	});
 });
