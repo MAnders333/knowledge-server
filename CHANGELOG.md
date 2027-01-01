@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.13.1](https://github.com/MAnders333/knowledge-server/compare/v3.13.0...v3.13.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **llm:** detect answers cut off at the output-token limit ([#130](https://github.com/MAnders333/knowledge-server/issues/130)) ([c04c184](https://github.com/MAnders333/knowledge-server/commit/c04c184a2e2fe90ff7a12c3f45f69757221badc9))
+
 ## [3.13.0](https://github.com/MAnders333/knowledge-server/compare/v3.12.0...v3.13.0) (2026-12-11)
 
 
