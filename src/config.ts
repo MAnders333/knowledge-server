@@ -589,27 +589,28 @@ export function parseEnv(env: Env, configPath = defaultConfigPath()) {
 			// Per-call-type timeouts in ms: total wall-clock budget for one attempt
 			// (not across retries). A timed-out attempt is not retried. Defaults suit
 			// hosted models; slow local models (Ollama) should raise the value for the
-			// affected call types. Precedence per type: LLM_TIMEOUT_<TYPE>_MS >
+			// affected call types, so that a runaway answer reaches maxOutputTokens (a counted
+			// failure) before the timeout (a transient one). Precedence per type: LLM_TIMEOUT_<TYPE>_MS >
 			// LLM_TIMEOUT_MS > default. A value below 1 ms or not a number is reported by validateConfig().
 			timeoutsMs: {
 				contradiction: r.int(
 					"LLM_TIMEOUT_CONTRADICTION_MS",
-					r.int("LLM_TIMEOUT_MS", 60_000, 1),
+					r.int("LLM_TIMEOUT_MS", 300_000, 1),
 					1,
 				),
 				merge: r.int(
 					"LLM_TIMEOUT_MERGE_MS",
-					r.int("LLM_TIMEOUT_MS", 90_000, 1),
+					r.int("LLM_TIMEOUT_MS", 300_000, 1),
 					1,
 				),
 				extraction: r.int(
 					"LLM_TIMEOUT_EXTRACTION_MS",
-					r.int("LLM_TIMEOUT_MS", 300_000, 1),
+					r.int("LLM_TIMEOUT_MS", 600_000, 1),
 					1,
 				),
 				synthesis: r.int(
 					"LLM_TIMEOUT_SYNTHESIS_MS",
-					r.int("LLM_TIMEOUT_MS", 300_000, 1),
+					r.int("LLM_TIMEOUT_MS", 600_000, 1),
 					1,
 				),
 			},
@@ -619,6 +620,10 @@ export function parseEnv(env: Env, configPath = defaultConfigPath()) {
 			// Retries use exponential backoff starting at retryBaseDelayMs (capped at 60s).
 			// Set to 0 to disable retries entirely.
 			maxRetries: r.int("LLM_MAX_RETRIES", 2, 0),
+			// Output-token limit for every call, reasoning included. It is a ceiling, not a
+			// target: a short answer costs the same under a high limit. Too low a limit cuts
+			// reasoning models off before they answer.
+			maxOutputTokens: r.int("LLM_MAX_OUTPUT_TOKENS", 32_768, 1),
 			retryBaseDelayMs: r.int("LLM_RETRY_BASE_DELAY_MS", 3000, 0),
 		},
 

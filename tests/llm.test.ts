@@ -3,7 +3,8 @@
  *
  * All tests that exercise the LLM methods mock `generateText` from the `ai`
  * package — no real network calls are made. This validates:
- *   - JSON parsing strategies (clean JSON, code-fenced, bracket-match, partial-array)
+ *   - JSON parsing strategies (clean JSON, code-fenced, bracket-match)
+ *   - Answers cut off at the output-token limit
  *   - Response filtering (bad types, missing fields, no_conflict elision)
  *   - Safe defaults on merge parse failure (decideMerge → "insert"); malformed
  *     extraction output throws a SyntaxError (deterministic failure)
@@ -14,7 +15,10 @@ import { fileURLToPath } from "node:url";
 import * as aiModule from "ai";
 import { APICallError } from "ai";
 import { config } from "../src/config";
-import { isNonRetryableLlmError } from "../src/consolidation/errors";
+import {
+	isDeterministicFailure,
+	isNonRetryableLlmError,
+} from "../src/consolidation/errors";
 import {
 	ConsolidationLLM,
 	LlmCallError,
@@ -22,6 +26,7 @@ import {
 	omitRequestParams,
 	renameMaxTokensParam,
 } from "../src/consolidation/llm";
+import { TruncatedLlmOutputError } from "../src/consolidation/llm-output";
 import { logger } from "../src/logger";
 import type { Episode } from "../src/types";
 
@@ -179,14 +184,12 @@ describe("ConsolidationLLM.extractKnowledge", () => {
 		expect(result.length).toBe(1);
 	});
 
-	it("recovers partial array when response is truncated after a complete object", async () => {
-		// Simulate a response truncated mid-second-object
+	it("rejects an array that stops mid-way instead of keeping only its first entries", async () => {
 		const partial = `[{"type":"fact","content":"Entry one.","topics":["a"],"confidence":0.9,"source":"t"},{"type":"fact","content":"Entry two tr`;
 		mockGenerateText(partial);
-		const result = await llm.extractKnowledge("episodes");
-		// Strategy 4 should recover the first complete object
-		expect(result.length).toBeGreaterThanOrEqual(1);
-		expect(result[0].content).toBe("Entry one.");
+		await expect(llm.extractKnowledge("episodes")).rejects.toBeInstanceOf(
+			SyntaxError,
+		);
 	});
 
 	it("throws a SyntaxError (deterministic failure) when the response is unparseable", async () => {
@@ -765,15 +768,15 @@ const CONFIG_MODULE = fileURLToPath(
 	new URL("../src/config.ts", import.meta.url),
 );
 
-/** Read config.llm.timeoutsMs in a fresh process, so env is read at import time. */
-async function timeoutsFromEnv(env: Record<string, string>) {
+/** Read config.llm in a fresh process, so env is read at import time. */
+async function llmConfigFromEnv(env: Record<string, string>) {
 	const inherited = Object.fromEntries(
 		Object.entries(process.env).filter(
 			(entry): entry is [string, string] =>
-				entry[1] !== undefined && !entry[0].startsWith("LLM_TIMEOUT_"),
+				entry[1] !== undefined && !/^LLM_(TIMEOUT|MAX_OUTPUT)_/.test(entry[0]),
 		),
 	);
-	const script = `import(${JSON.stringify(CONFIG_MODULE)}).then(({ config }) => console.log(JSON.stringify(config.llm.timeoutsMs)));`;
+	const script = `import(${JSON.stringify(CONFIG_MODULE)}).then(({ config }) => console.log(JSON.stringify({ timeoutsMs: config.llm.timeoutsMs, maxOutputTokens: config.llm.maxOutputTokens })));`;
 	const proc = Bun.spawn([process.execPath, "-e", script], {
 		env: { ...inherited, ...env },
 		stdout: "pipe",
@@ -787,13 +790,25 @@ async function timeoutsFromEnv(env: Record<string, string>) {
 	return JSON.parse(stdout.trim().split("\n").at(-1) ?? "");
 }
 
+async function timeoutsFromEnv(env: Record<string, string>) {
+	return (await llmConfigFromEnv(env)).timeoutsMs;
+}
+
+it("reads the output-token limit from LLM_MAX_OUTPUT_TOKENS, default 32768", async () => {
+	expect((await llmConfigFromEnv({})).maxOutputTokens).toBe(32_768);
+	expect(
+		(await llmConfigFromEnv({ LLM_MAX_OUTPUT_TOKENS: "16384" }))
+			.maxOutputTokens,
+	).toBe(16_384);
+});
+
 describe("per-call-type LLM timeout defaults and env resolution", () => {
-	it("defaults to 60s contradiction, 90s merge, 300s extraction and synthesis", async () => {
+	it("defaults to 300s contradiction and merge, 600s extraction and synthesis", async () => {
 		expect(await timeoutsFromEnv({})).toEqual({
-			contradiction: 60_000,
-			merge: 90_000,
-			extraction: 300_000,
-			synthesis: 300_000,
+			contradiction: 300_000,
+			merge: 300_000,
+			extraction: 600_000,
+			synthesis: 600_000,
 		});
 	});
 
@@ -849,6 +864,90 @@ describe("per-call-type LLM timeout defaults and env resolution", () => {
 			extraction: 45_000,
 			synthesis: 45_000,
 		});
+	});
+});
+
+describe("answers cut off at the output-token limit", () => {
+	const entry = {
+		id: "a",
+		content: "Port is 8080.",
+		type: "fact",
+		topics: ["server"],
+		confidence: 0.9,
+		createdAt: 0,
+		isSynthesized: false,
+	};
+	const llm = new ConsolidationLLM();
+	let errorSpy: ReturnType<typeof spyOn<typeof logger, "error">>;
+
+	function mockCutOff(text: string) {
+		generateTextSpy = spyOn(aiModule, "generateText").mockResolvedValue({
+			text,
+			finishReason: "length",
+			usage: {
+				outputTokens: 32_768,
+				outputTokenDetails: { reasoningTokens: 32_000 },
+			},
+		} as Awaited<ReturnType<typeof aiModule.generateText>>);
+		return generateTextSpy;
+	}
+
+	beforeEach(() => {
+		errorSpy = spyOn(logger, "error").mockImplementation(() => {});
+	});
+	afterEach(() => errorSpy.mockRestore());
+
+	// Valid JSON on purpose: completeness is decided by the finish reason, not by the text.
+	it("extraction fails as deterministic, without repeating the same call", async () => {
+		const spy = mockCutOff(
+			'[{"type":"fact","content":"One.","topics":[],"confidence":0.9,"source":"t"}]',
+		);
+		const err = await llm.extractKnowledge("episodes").catch((e) => e);
+		expect(err).toBeInstanceOf(TruncatedLlmOutputError);
+		expect(isDeterministicFailure(err)).toBe(true);
+		expect(err.message).toContain("32768 output tokens (32000 of them");
+		expect(err.message).toContain("LLM_MAX_OUTPUT_TOKENS");
+		expect(spy).toHaveBeenCalledTimes(1);
+	});
+
+	it("synthesis throws instead of reporting that no principle was found", async () => {
+		mockCutOff("");
+		await expect(llm.synthesizePrinciple([entry])).rejects.toBeInstanceOf(
+			TruncatedLlmOutputError,
+		);
+	});
+
+	it("contradiction detection throws", async () => {
+		mockCutOff("");
+		await expect(
+			llm.detectAndResolveContradiction(entry, [{ ...entry, id: "b" }]),
+		).rejects.toBeInstanceOf(TruncatedLlmOutputError);
+	});
+
+	it("merge decisions fall back to insert, so nothing existing is overwritten", async () => {
+		mockCutOff('{"action":"replace","content":"half a sen');
+		expect(await llm.decideMerge(entry, entry)).toEqual({ action: "insert" });
+		expect(
+			await llm.batchDecideMerge([
+				{ existing: entry, extracted: entry },
+				{ existing: entry, extracted: entry },
+			]),
+		).toEqual([{ action: "insert" }, { action: "insert" }]);
+	});
+
+	it("sends LLM_MAX_OUTPUT_TOKENS as the limit for every call type", async () => {
+		const spy = mockGenerateText("[]");
+		await llm.extractKnowledge("episodes");
+		await llm.synthesizePrinciple([entry]);
+		await llm.decideMerge(entry, entry);
+		await llm
+			.detectAndResolveContradiction(entry, [{ ...entry, id: "b" }])
+			.catch(() => {});
+		expect(
+			spy.mock.calls.map(
+				([o]) => (o as { maxOutputTokens: number }).maxOutputTokens,
+			),
+		).toEqual(Array(4).fill(config.llm.maxOutputTokens));
 	});
 });
 

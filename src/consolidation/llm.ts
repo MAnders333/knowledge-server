@@ -26,6 +26,7 @@ import {
 	type ContradictionConflict,
 	type ContradictionReplyFormat,
 	MalformedLlmOutputError,
+	TruncatedLlmOutputError,
 	extractedItemSchema,
 	mergeDecisionSchema,
 	parseContradictionReply,
@@ -318,15 +319,17 @@ export class LlmCallError extends Error {
  *   The AI SDK's own retries are disabled (maxRetries: 0) so attempts never multiply.
  * - On final failure after all retries, throws so the chunk-level error handler
  *   in consolidate.ts can decide whether to skip or abort the run.
+ *
+ * @throws TruncatedLlmOutputError when the model stopped at the output-token limit, so an
+ *         incomplete answer is never mistaken for a complete one.
  */
 async function complete(
 	callType: LlmCallType,
 	modelString: string,
 	systemPrompt: string,
 	userPrompt: string,
-	maxTokens = 8192,
 ): Promise<string> {
-	const { retryBaseDelayMs, maxRetries } = config.llm;
+	const { retryBaseDelayMs, maxRetries, maxOutputTokens } = config.llm;
 	const timeoutMs = config.llm.timeoutsMs[callType];
 	const budget =
 		timeoutMs % 1000 === 0 ? `${timeoutMs / 1000}s` : `${timeoutMs}ms`;
@@ -341,18 +344,18 @@ async function complete(
 			controller.abort();
 		}, timeoutMs);
 
+		let result: Awaited<ReturnType<typeof generateText>> | undefined;
 		try {
-			const { text } = await generateText({
+			result = await generateText({
 				model: createModel(modelString),
 				system: systemPrompt,
 				prompt: userPrompt,
 				temperature: 0.2,
-				maxOutputTokens: maxTokens,
+				maxOutputTokens,
 				// The SDK's own retry loop would re-run a hung call inside this attempt.
 				maxRetries: 0,
 				abortSignal: controller.signal,
 			});
-			return text;
 		} catch (err) {
 			lastError = err;
 			if (timedOut) {
@@ -385,6 +388,17 @@ async function complete(
 		} finally {
 			clearTimeout(timer);
 		}
+		if (result === undefined) continue;
+		if (result.finishReason === "length") {
+			const reasoning = result.usage?.outputTokenDetails?.reasoningTokens;
+			const error = new TruncatedLlmOutputError(
+				callType,
+				`answer from ${modelString} was cut off at ${result.usage?.outputTokens ?? maxOutputTokens} output tokens${reasoning ? ` (${reasoning} of them reasoning)` : ""}; raise LLM_MAX_OUTPUT_TOKENS (now ${maxOutputTokens}) if this recurs`,
+			);
+			logger.error(error.message);
+			throw error;
+		}
+		return result.text;
 	}
 
 	logger.error(
@@ -405,9 +419,9 @@ async function complete(
  * 1. Direct parse (model returned clean JSON)
  * 2. Extract from ```json ... ``` fence
  * 3. Greedy bracket match (last resort)
- * 4. Partial-array recovery (array mode only) — when the response is truncated
- *    mid-object, salvage all complete objects that appeared before the cut-off.
- *    This handles the case where the LLM hits the token limit inside a JSON array.
+ *
+ * A JSON array that stops mid-way is not repaired: keeping the objects before the cut would
+ * drop the rest without a trace.
  */
 function parseJSON(response: string, arrayMode: boolean): unknown {
 	const strategies = [
@@ -425,41 +439,39 @@ function parseJSON(response: string, arrayMode: boolean): unknown {
 				: response.match(/\{[\s\S]*\}/);
 			return bracket ? bracket[0] : null;
 		},
-		// Strategy 4: partial-array recovery for truncated responses (array mode only).
-		// Find the last complete '}' before the truncation point, close the array there.
-		// Only used when the response starts with '[' (looks like an array attempt).
-		() => {
-			if (!arrayMode) return null;
-			const trimmed = response.trim();
-			// Must look like a JSON array that was cut short
-			if (!trimmed.startsWith("[")) return null;
-			const lastClose = trimmed.lastIndexOf("}");
-			if (lastClose === -1) return null;
-			return `${trimmed.slice(0, lastClose + 1)}]`;
-		},
 	];
 
-	for (let i = 0; i < strategies.length; i++) {
-		const candidate = strategies[i]();
+	for (const strategy of strategies) {
+		const candidate = strategy();
 		if (!candidate) continue;
 		try {
-			const result: unknown = JSON.parse(candidate);
-			// Strategy 4 is partial-array recovery — warn when it salvages fewer objects than expected
-			if (i === 3 && Array.isArray(result)) {
-				const originalCount = (response.match(/"candidateId"/g) || []).length;
-				const recoveredCount = result.length;
-				if (recoveredCount < originalCount) {
-					logger.warn(
-						`[llm] Partial JSON recovery: salvaged ${recoveredCount}/${originalCount} objects from truncated response`,
-					);
-				}
-			}
-			return result;
+			return JSON.parse(candidate);
 		} catch {
 			// try next strategy
 		}
 	}
 	return null;
+}
+
+/**
+ * A merge call. A cut-off answer (already logged) becomes "", which the callers treat like
+ * any other unusable merge reply: insert, so nothing existing is overwritten.
+ */
+async function completeMerge(
+	systemPrompt: string,
+	userPrompt: string,
+): Promise<string> {
+	try {
+		return await complete(
+			"merge",
+			config.llm.mergeModel,
+			systemPrompt,
+			userPrompt,
+		);
+	} catch (err) {
+		if (err instanceof TruncatedLlmOutputError) return "";
+		throw err;
+	}
 }
 
 /**
@@ -720,12 +732,7 @@ Rules for the response array:
 - "confidence" must be a number between 0.0 and 1.0.
 - No extra fields, no markdown, no explanation outside the JSON array.`;
 
-		const response = await complete(
-			"merge",
-			config.llm.mergeModel,
-			systemPrompt,
-			userPrompt,
-		);
+		const response = await completeMerge(systemPrompt, userPrompt);
 		const parsed = parseJSON(response, true);
 
 		if (!Array.isArray(parsed) || parsed.length !== pairs.length) {
@@ -808,12 +815,7 @@ Respond with one of:
 {"action": "replace", "content": "...", "type": "...", "topics": [...], "confidence": 0.0}
 {"action": "insert"}`;
 
-		const response = await complete(
-			"merge",
-			config.llm.mergeModel,
-			systemPrompt,
-			userPrompt,
-		);
+		const response = await completeMerge(systemPrompt, userPrompt);
 
 		return parseMergeDecision(parseJSON(response, false), "decideMerge");
 	}
@@ -908,7 +910,6 @@ If no meaningful synthesis is possible, return: []`;
 			config.llm.synthesisModel,
 			systemPrompt,
 			userPrompt,
-			2048,
 		);
 
 		const parsed = parseJSON(response, true);

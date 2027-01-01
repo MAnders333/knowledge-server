@@ -32,6 +32,18 @@ export class MalformedLlmOutputError extends SyntaxError {
 }
 
 /**
+ * Thrown when a model stopped at the output-token limit (LLM_MAX_OUTPUT_TOKENS). Reasoning
+ * tokens count toward that limit, so the text is often empty. The same request usually hits
+ * the limit again, so callers should not repeat it unchanged.
+ */
+export class TruncatedLlmOutputError extends MalformedLlmOutputError {
+	constructor(label: string, detail: string) {
+		super(label, detail);
+		this.name = "TruncatedLlmOutputError";
+	}
+}
+
+/**
  * Validate each item with its schema. Invalid items are dropped and logged,
  * valid items are returned in their original order.
  */

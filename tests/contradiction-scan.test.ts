@@ -12,6 +12,7 @@ import {
 } from "../src/consolidation/llm";
 import {
 	MalformedLlmOutputError,
+	TruncatedLlmOutputError,
 	parseContradictionReply,
 } from "../src/consolidation/llm-output";
 import type { IKnowledgeStore } from "../src/db/index";
@@ -368,10 +369,30 @@ describe("ContradictionScanner: malformed reply", () => {
 		expect(
 			warn.mock.calls.some(([msg]) =>
 				String(msg).includes(
-					"batch 1/2 after one retry — batch skipped (1 skipped this scan)",
+					"no usable reply for batch 1/2 — batch skipped (1 skipped this scan)",
 				),
 			),
 		).toBe(true);
+		warn.mockRestore();
+	});
+});
+
+describe("ContradictionScanner: reply cut off at the output limit", () => {
+	it("skips the batch without repeating it", async () => {
+		const entry = makeEntry("new", 1);
+		const { calls } = spyLLM(() => {
+			throw new TruncatedLlmOutputError("contradiction", "cut off");
+		});
+		const warn = spyOn(logger, "warn").mockImplementation(() => {});
+
+		const result = await new ContradictionScanner(new ConsolidationLLM()).scan(
+			fakeStore([makeEntry("c0", 0.7)], []),
+			new Map([[entry.id, entry]]),
+			new Set([entry.id]),
+		);
+
+		expect(calls).toHaveLength(1);
+		expect(result).toEqual({ detected: 0, resolved: 0, malformedBatches: 1 });
 		warn.mockRestore();
 	});
 });
