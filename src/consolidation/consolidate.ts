@@ -40,8 +40,8 @@ import type { SynthesisCallBudget } from "./reconsolidate.js";
 
 /**
  * Maximum tokens for the episode content portion of an extractKnowledge prompt.
- * System prompt overhead is ~2K tokens; output budget is 8K tokens.
- * This leaves 190K available, but we cap at 150K to give a comfortable safety margin
+ * System prompt overhead is ~2K tokens; output budget is 32K tokens (LLM_MAX_OUTPUT_TOKENS).
+ * In a 200K window this leaves 166K available, but we cap at 150K to give a safety margin
  * against token-counting imprecision (approxTokens uses chars/4, which underestimates
  * for non-ASCII content) and future system prompt growth.
  *

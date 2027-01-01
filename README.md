@@ -66,6 +66,7 @@ Releases published before plugin and command files were checksummed (their `SHA2
 
 - **Upgrade the server and the daemon together.** The state DB schema is now v6, and older builds refuse a v6 state DB. Upgrade the server and the daemon on every machine, and every machine that shares a Postgres state DB, at the same time. Rolling back with the `*.prev` binaries works only until a v6 state DB is written; after that, roll forward.
 - **Stricter settings.** A value that used to be clamped or ignored now stops startup and names the variable, for example `LOG_MAX_BYTES=-1`, `LLM_MAX_RETRIES=-1`, `LLM_TIMEOUT_*_MS=0`, `RERANK_TIMEOUT_MS=50`, `POSTGRES_POOL_MAX=0` or `DAEMON_UPLOAD_INTERVAL_SECONDS=0`. Empty values count as unset. `ACTIVATION_PRECISION_GATE`, `ACTIVATION_STRENGTH_DAMPENING` and `CONTRADICTION_CONFLICTS_ONLY` accept true/false, on/off, yes/no or 1/0; any other spelling stops startup. Before this change, any value other than `off` enabled the precision gate.
+- **Higher output limit.** Every LLM call now allows 32,768 output tokens (before: 8,192, and 2,048 for synthesis). If a model rejects that with an HTTP 400, set `LLM_MAX_OUTPUT_TOKENS` to its maximum; `knowledge-server consolidate --retry-dead` re-queues episodes that failed five times meanwhile. The default LLM timeouts doubled or more with it.
 - **Codex hooks need trust again.** After `knowledge-server setup-tool codex` is re-run, open Codex, run `/hooks` and trust the knowledge-server hook again.
 - **`/mcp` and read protection.** `/mcp` requires the stable `KNOWLEDGE_ADMIN_TOKEN` whenever one is set, as on earlier releases. Other reads (`/activate`, `/entries`, `/status`, the hooks) are open to local clients unless you set `KNOWLEDGE_PROTECT_READS=true`, which requires the token on every route except `/health`. With it set, plugins, hooks and any other client need the token in their own environment, not only in `.env`.
 
@@ -439,11 +440,12 @@ Provider-specific credentials take precedence over the unified endpoint.
 | `LLM_MERGE_MODEL` | `anthropic/claude-haiku-4-5` | Near-duplicate merge decisions (cheaper) |
 | `LLM_CONTRADICTION_MODEL` | `anthropic/claude-haiku-4-5` | Contradiction detection and resolution |
 | `LLM_SYNTHESIS_MODEL` | *(inherits `LLM_EXTRACTION_MODEL`)* | Cross-session principle synthesis |
-| `LLM_TIMEOUT_CONTRADICTION_MS` | `60000` | Per-attempt timeout for contradiction detection. Raise for slow local models |
-| `LLM_TIMEOUT_MERGE_MS` | `90000` | Per-attempt timeout for merge decisions |
-| `LLM_TIMEOUT_EXTRACTION_MS` | `300000` | Per-attempt timeout for knowledge extraction |
-| `LLM_TIMEOUT_SYNTHESIS_MS` | `300000` | Per-attempt timeout for principle synthesis |
+| `LLM_TIMEOUT_CONTRADICTION_MS` | `300000` | Per-attempt timeout for contradiction detection. Raise for slow local models |
+| `LLM_TIMEOUT_MERGE_MS` | `300000` | Per-attempt timeout for merge decisions |
+| `LLM_TIMEOUT_EXTRACTION_MS` | `600000` | Per-attempt timeout for knowledge extraction |
+| `LLM_TIMEOUT_SYNTHESIS_MS` | `600000` | Per-attempt timeout for principle synthesis |
 | `LLM_TIMEOUT_MS` | *(per-type defaults)* | Fallback per-attempt timeout in ms for any call type without its own `LLM_TIMEOUT_<TYPE>_MS` |
+| `LLM_MAX_OUTPUT_TOKENS` | `32768` | Output-token limit per call. Reasoning tokens count toward it, so a low limit cuts reasoning models off before they answer. A cut-off answer is logged as an error and never used. Lower it only for a model that rejects this value |
 | `LLM_MAX_RETRIES` | `2` | Retry attempts on transient errors. A timed-out call is not retried, and neither are permanent errors (4xx other than 408/409/429, context length exceeded, also when a gateway wraps it in a 5xx) |
 | `OPENAI_MAX_TOKENS_PARAM` | `max_tokens` | Token-limit parameter sent on OpenAI-compatible calls. Set to `max_completion_tokens` for newer OpenAI models (gpt-5.x, o-series) that reject `max_tokens` |
 | `OPENAI_DROP_PARAMS` | *(none)* | Comma-separated request parameters to omit from OpenAI-compatible calls (e.g. `temperature` for gpt-5.x/o-series models that only accept the default value) |

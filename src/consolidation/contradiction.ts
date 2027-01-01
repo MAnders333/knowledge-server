@@ -4,7 +4,10 @@ import type { IKnowledgeStore } from "../db/index.js";
 import { logger } from "../logger.js";
 import { redactSecrets } from "../redact.js";
 import type { KnowledgeEntry } from "../types.js";
-import { MalformedLlmOutputError } from "./llm-output.js";
+import {
+	MalformedLlmOutputError,
+	TruncatedLlmOutputError,
+} from "./llm-output.js";
 import type { ConsolidationLLM, ContradictionResult } from "./llm.js";
 
 /** Candidates sent to the LLM in one contradiction-check call. */
@@ -48,7 +51,8 @@ export class ContradictionScanner {
 	 * Both limits apply to each call, so the cross-store and intra-chunk paths each
 	 * get their own cap.
 	 *
-	 * A batch whose reply stays malformed after one retry is skipped and counted in
+	 * A batch whose reply stays malformed after one retry, or is cut off at the output
+	 * limit, is skipped and counted in
 	 * `tally.malformedBatches`; it is not treated as an error, so the post-write phase
 	 * keeps going. Other errors propagate.
 	 *
@@ -143,12 +147,14 @@ export class ContradictionScanner {
 					// The entries are already stored, so a bad reply must not fail the chunk.
 					// Only a malformed reply is retried or skipped; other errors propagate.
 					if (!(err instanceof MalformedLlmOutputError)) throw err;
+					// The same batch would be cut off again.
+					if (err instanceof TruncatedLlmOutputError) break;
 				}
 			}
 			if (results === undefined) {
 				tally.malformedBatches++;
 				logger.warn(
-					`[contradiction] ${logPrefix}malformed reply for batch ${b + 1}/${totalBatches} after one retry — batch skipped (${tally.malformedBatches} skipped this scan)`,
+					`[contradiction] ${logPrefix}no usable reply for batch ${b + 1}/${totalBatches} — batch skipped (${tally.malformedBatches} skipped this scan)`,
 				);
 				continue;
 			}
